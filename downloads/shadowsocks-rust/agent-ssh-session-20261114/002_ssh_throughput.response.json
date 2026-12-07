@@ -1,0 +1,7 @@
+{
+  "id": "002_ssh_throughput",
+  "exit_code": 0,
+  "bytes_received": 708252,
+  "elapsed_seconds": 81.157574,
+  "bytes_per_second": 8726.87
+}

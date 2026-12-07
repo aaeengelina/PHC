@@ -1,0 +1,33 @@
+# Clash Party local configuration for your NAT server.
+# Replace PASTE_YOUR_PROXY_KEY_HERE with the Proxy key generated on the server.
+# Keep the surrounding double quotes and save this file before importing it.
+# Public requests use this node; local networks and the server management IP connect directly.
+
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+
+proxies:
+  - name: "洛杉矶 NAT"
+    type: ss
+    server: 192.129.160.202
+    port: 27546
+    cipher: 2022-blake3-aes-128-gcm
+    password: "FmFVKRti/UBH+nITWv9YxQ=="
+    udp: true
+
+proxy-groups:
+  - name: "自建代理"
+    type: select
+    proxies:
+      - "洛杉矶 NAT"
+
+rules:
+  - IP-CIDR,192.129.160.202/32,DIRECT,no-resolve
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - MATCH,自建代理

@@ -1,0 +1,1 @@
+{"id": "009_udp_status", "kind": "text", "timeout": 30, "command": "date; if test -f /run/codex-hysteria-test.pid; then testpid=$(cat /run/codex-hysteria-test.pid); readlink /proc/$testpid/exe; fi; ss -ulnp; tail -n 15 /var/log/hysteria-codex-test.log; /usr/sbin/sshd -T | grep -E '^(allowtcpforwarding|disableforwarding|permitopen) '; sysctl net.ipv4.tcp_mtu_probing"}

@@ -1,0 +1,120 @@
+--- a/Core/Inc/balance.h
++++ b/Core/Inc/balance.h
+@@ -7,15 +7,15 @@
+ #define ANGLE_TRIM_DEG 13.5f /* 机械中值：车真正站直时角度读数 */
+ #define BALANCE_TILT_LIMIT_DEG 25.0f /* 前后俯仰与左右侧倾独立保护 */
+ 
+-/* Ground trial: keep the speed-reference bypass and P unchanged; vary only rate feedback. */
++/* 地面 A/B 对照：直立增益不变，只切换速度外环是否修正目标角。 */
+ #define BALANCE_UPRIGHT_KP_DEFAULT 75.0f
+ #define BALANCE_UPRIGHT_KD_DEFAULT 1.5f
+ 
+ /* Shared polarity from the upright PD output to both motor commands. */
+ #define BALANCE_DRIVE_SIGN (-1)
+ 
+-/* A/B build: observe filtered wheel speed but do not steer the pitch reference. */
+-#define BALANCE_APPLY_SPEED_REF 0
++/* 1：应用速度环修正；0：旁路修正，但保留同样的轮速滤波与日志。 */
++#define BALANCE_APPLY_SPEED_REF 1
+ #if BALANCE_APPLY_SPEED_REF
+ #define BALANCE_SPEED_MODE "cps1"
+ #else
+@@ -40,28 +40,20 @@
+  uint16_t window_ms; /* Nominal encoder period; zero means no prior drive frame. */
+ } BalanceTripDrive_t;
+ 
++/* 与实际控制链对应：内环用角速度做 D；外环的 I 项和限幅单位都是度。 */
+ typedef struct {
+- /* ---- 可在线整定的参数 ---- */
+- float kp;
+- float ki;
+- float kd;
+- /* ---- 内部状态（由 Reset 清零） ---- */
+- float integral; /* 积分累加器 */
+- float prev_error; /* 上一拍误差，用于 D 项 */
+- float prev_measure; /* 上一拍测量值，见 4.2.2 的"测量微分" */ 
+- /* ---- 限幅保护 ---- */
+- //float D;
+- float integral_max; /* 积分限幅（绝对值），防止积分饱和 */
+- float output_max; /* 输出限幅（绝对值） */
+- uint8_t use_measure_deriv; /* 1: D 项作用于 -测量值变化；0: 作用于误差变化 */
+- uint8_t flag;
+-} PID_t;
+-
++ float kp, kd;
++ uint8_t flag; /* 运行许可；保护锁存后清零 */
++} UprightPD_t;
+ 
+ typedef struct {
+- PID_t upright; /* PD */
+- PID_t speed; /* PI */
+- PID_t turn; /* PD */
++ float kp, ki, integral, integral_max, output_max;
++ uint8_t flag; /* 速度估算已启用，与是否把结果送进内环是两回事 */
++} SpeedPI_t;
++
++typedef struct {
++ UprightPD_t upright;
++ SpeedPI_t speed;
+  float theta_ref; /* 直立环目标 = 机械中值 + 速度环修正 */
+  int16_t assist; /* Signed common PWM addition at near-rest. */
+  int16_t match_add; /* signed extra command on the slower wheel */
+@@ -70,7 +62,6 @@
+  float p_term;  /* 限幅前的 P 项（PWM 计数） */
+  float d_term;  /* 限幅前的 D 项（PWM 计数） */
+  float v_filtered_cps; /* 左右统一方向后的平均计数/s，未标定为 m/s */
+- uint32_t last_update_time; /* 上次更新时间 */
+  BalanceStopReason_t stop_reason;
+  float stop_pitch_deg;
+  float stop_roll_deg;
+--- a/Core/Src/balance.c
++++ b/Core/Src/balance.c
+@@ -3,13 +3,6 @@
+ #include <math.h>
+ #include "main.h"
+ #define DEG_TO_PWM_GAIN 11.0f /* °→PWM 的换算，原因见下方 */
+-/**
+- * @brief 直立环 PD
+- * @param theta_deg 融合角度（°），来自 
+- * @param gyro_dps 俯仰角速度（°/s），来自陀螺仪
+- * @param theta_ref 目标倾角（°），= ANGLE_TRIM_DEG + Δθ*
+- * @retval uθ（PWM 计数，±PWM_MAX）
+- */
+ Balance_t g_bal;
+ static volatile BalanceTelemetry_t control_telemetry = {0};
+ 
+@@ -113,7 +106,7 @@
+ {
+  /* tau=1/(2*pi*fc)；alpha 随实际配置的采样频率计算，不在 100 Hz ISR 里调用 expf。 */
+  speed_alpha = 1.0f - expf(-6.283185307f * SPEED_FC_HZ / ENCODER_SAMPLE_HZ);
+- g_bal.speed = (PID_t){.kp=0.12f, .ki=0.0f, .integral_max=0.10f, .output_max=0.60f, .flag=1};
++ g_bal.speed = (SpeedPI_t){.kp=0.12f, .ki=0.0f, .integral_max=0.10f, .output_max=0.60f, .flag=1};
+  Balance_SpeedReset();
+ }
+ 
+@@ -153,6 +146,7 @@
+  return s->ticks <= 4U ? 0 : sign * 12 * (int)(s->ticks-4U);
+ }
+ 
++/* 内环：用融合俯仰和陀螺角速度追目标角，返回双轮共用的有符号 PWM。 */
+ int32_t Balance_Upright_Update(float theta_deg, float gyro_dps, float theta_ref)
+ {
+  float e = theta_ref - theta_deg; /* 角度误差，° */
+--- a/Core/Src/main.c
++++ b/Core/Src/main.c
+@@ -360,13 +360,9 @@
+       UART_Startup_Print("GZCHK,i=%u,lo_before=%02X,burst_hi=%02X,burst_lo=%02X,lo_after=%02X\r\n",
+           i,(unsigned)probe.lo_before,(unsigned)probe.burst_hi,(unsigned)probe.burst_lo,(unsigned)probe.lo_after);
+     }
+-      g_bal.upright=(PID_t){ 
++    g_bal.upright = (UprightPD_t){
+         .kp = BALANCE_UPRIGHT_KP_DEFAULT,
+-        .ki = 0.0f,
+-        .kd = BALANCE_UPRIGHT_KD_DEFAULT,
+-        .integral_max = 7199.0f,
+-        .output_max = BALANCE_DRIVE_MAX,
+-        .use_measure_deriv = 1
++        .kd = BALANCE_UPRIGHT_KD_DEFAULT
+     };
+     Balance_SpeedInit();
+     UART_Startup_Print("CFG,kp=%.2f,kd=%.2f,ref=%.2f,pwm_top=%u,ctrl_hz=%u,log_ms=100,"

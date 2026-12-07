@@ -1,0 +1,8 @@
+{
+  "id": "004_packet_size_probe",
+  "exit_code": 0,
+  "bytes_received": 60,
+  "elapsed_seconds": 0.643784,
+  "bytes_per_second": 93.2,
+  "output": "ORIGINAL_MTU_PROBING=0\nCURRENT_MTU_PROBING=2\nBASE_MSS=1024\n\n"
+}

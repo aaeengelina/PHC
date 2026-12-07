@@ -1,0 +1,8 @@
+{
+  "id": "007_prepare_udp_test",
+  "exit_code": 0,
+  "bytes_received": 1230,
+  "elapsed_seconds": 2.151762,
+  "bytes_per_second": 571.62,
+  "output": "fetch https://dl-cdn.alpinelinux.org/alpine/v3.22/main/x86_64/APKINDEX.tar.gz\nfetch https://dl-cdn.alpinelinux.org/alpine/v3.22/community/x86_64/APKINDEX.tar.gz\n(1/5) Upgrading libcrypto3 (3.5.4-r0 -> 3.5.9-r0)\n(2/5) Upgrading libssl3 (3.5.4-r0 -> 3.5.9-r0)\n(3/5) Installing oniguruma (6.9.10-r0)\n(4/5) Installing jq (1.8.2-r0)\n(5/5) Installing openssl (3.5.9-r0)\nExecuting busybox-1.37.0-r19.trigger\nExecuting ca-certificates-20250911-r0.trigger\nOK: 26 MiB in 69 packages\n/usr/local/bin/hysteria-codex-test-2.13.0: OK\n\n░█░█░█░█░█▀▀░▀█▀░█▀▀░█▀▄░▀█▀░█▀█░░░▀▀▄\n░█▀█░░█░░▀▀█░░█░░█▀▀░█▀▄░░█░░█▀█░░░▄▀░\n░▀░▀░░▀░░▀▀▀░░▀░░▀▀▀░▀░▀░▀▀▀░▀░▀░░░▀▀▀\n\na powerful, lightning fast and censorship resistant proxy\nAperture Internet Laboratory <https://github.com/apernet>\n\nVersion:\tv2.13.0\nBuildDate:\t2026-10-05T04:16:24Z\nBuildType:\trelease\nToolchain:\tgo1.26.8 linux/amd64\nCommitHash:\tca8fbd874fd6ca82413948de6dc5924405e103e1\nPlatform:\tlinux\nArchitecture:\tamd64\nLibraries:\tquic-go=v0.63.1-0.20261004180939-a10df75c260c\n\n"
+}

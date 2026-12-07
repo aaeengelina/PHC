@@ -1,0 +1,62 @@
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: false
+proxies:
+- name: Los Angeles NAT Hysteria2
+  type: hysteria2
+  server: 192.129.160.202
+  port: 27546
+  password: FmFVKRti/UBH+nITWv9YxQ==
+  up: 20 Mbps
+  down: 50 Mbps
+  sni: nat-vps-test.invalid
+  skip-cert-verify: false
+  fingerprint: 104440d956a187c9994648894a4799e55cca2f4a2795c034f1916aeafcfde57c
+- name: 洛杉矶 NAT 40583 测试
+  type: ss
+  server: 192.129.160.202
+  port: 40583
+  cipher: 2022-blake3-aes-128-gcm
+  password: FmFVKRti/UBH+nITWv9YxQ==
+  udp: false
+proxy-groups:
+- name: 自建代理
+  type: select
+  proxies:
+  - Los Angeles NAT Hysteria2
+  - 洛杉矶 NAT 40583 测试
+rules:
+- IP-CIDR,192.129.160.202/32,DIRECT,no-resolve
+- IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+- IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+- IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+- MATCH,自建代理
+tun:
+  enable: true
+  stack: mixed
+  auto-route: true
+  auto-detect-interface: true
+  dns-hijack:
+  - any:53
+  mtu: 1500
+  device: Mihomo
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+  - +.lan
+  - +.local
+  respect-rules: true
+  default-nameserver:
+  - 223.5.5.5
+  - 119.29.29.29
+  nameserver:
+  - https://1.1.1.1/dns-query
+  - https://dns.google/dns-query
+  proxy-server-nameserver:
+  - https://dns.alidns.com/dns-query

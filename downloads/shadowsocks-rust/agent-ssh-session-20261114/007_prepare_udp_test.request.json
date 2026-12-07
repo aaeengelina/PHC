@@ -1,0 +1,6 @@
+{
+  "id": "007_prepare_udp_test",
+  "kind": "text",
+  "timeout": 120,
+  "command": "set -e\napk add --no-cache openssl jq\ncurl --silent --show-error --fail --location --connect-timeout 10 --max-time 90 -o /usr/local/bin/hysteria-codex-test-2.13.0 https://github.com/HyNetworks/hysteria/releases/download/app/v2.13.0/hysteria-linux-amd64\nprintf '%s\\n' '907ba8c9693edb104b20582681fb7dc15639d5b64a9cbb616a7b539190a86691  /usr/local/bin/hysteria-codex-test-2.13.0' | sha256sum -c -\nchmod 755 /usr/local/bin/hysteria-codex-test-2.13.0\n/usr/local/bin/hysteria-codex-test-2.13.0 version"
+}

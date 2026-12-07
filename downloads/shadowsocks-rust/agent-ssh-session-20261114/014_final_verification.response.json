@@ -1,0 +1,8 @@
+{
+  "id": "014_final_verification",
+  "exit_code": 0,
+  "bytes_received": 1356,
+  "elapsed_seconds": 0.000277,
+  "bytes_per_second": 4898843.97,
+  "output": " * status: started\n * status: started\n             hysteria | default\n          shadowsocks | default\nState  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess                              \nUNCONN 0      0                  *:55323            *:*    users:((\"hysteria\",pid=74875,fd=13))\nUNCONN 0      0                  *:41088            *:*    users:((\"hysteria\",pid=74875,fd=14))\nUNCONN 0      0                  *:8388             *:*    users:((\"hysteria\",pid=74875,fd=3)) \nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                             \nLISTEN 0      1024         0.0.0.0:8388      0.0.0.0:*    users:((\"ssserver\",pid=72001,fd=9))\ntest rollback disabled after successful installation\nnet.ipv4.tcp_mtu_probing = 0\nsha256 Fingerprint=10:44:40:D9:56:A1:87:C9:99:46:48:89:4A:47:99:E5:5C:CA:2F:4A:27:95:C0:34:F1:91:6A:EA:FC:FD:E5:7C\nnotAfter=Nov 14 15:12:51 2027 GMT\n-rw-------    1 root     root           187 Nov 14 15:27 /etc/hysteria/config.yaml\n-rw-------    1 root     root           241 Nov 14 15:12 /etc/hysteria/server.key\n-rwxr-xr-x    1 root     root           336 Nov 14 15:27 /etc/init.d/hysteria\n               total        used        free      shared  buff/cache   available\nMem:             366          26         225           0         114         339\nSwap:            366           0         366\n\n"
+}

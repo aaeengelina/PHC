@@ -1,0 +1,6 @@
+{
+  "id": "003_socket_tools",
+  "kind": "text",
+  "timeout": 45,
+  "command": "command -v ss >/dev/null 2>&1 || apk add --no-cache iproute2-ss; printf '=== TCP socket baseline ===\\n'; ss -tin '( sport = :8388 or sport = :22 )'; printf '=== TCP counters ===\\n'; grep '^Tcp:' /proc/net/snmp"
+}

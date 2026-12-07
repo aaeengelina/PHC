@@ -1,0 +1,6 @@
+{
+  "id": "006_restore_probe",
+  "kind": "text",
+  "timeout": 20,
+  "command": "cat /run/codex-mtu-probing-before > /proc/sys/net/ipv4/tcp_mtu_probing; printf 'RESTORED_MTU_PROBING='; cat /proc/sys/net/ipv4/tcp_mtu_probing; printf '=== Current TCP counters ===\\n'; grep '^Tcp:' /proc/net/snmp"
+}

@@ -1,0 +1,1 @@
+{"id": "012_service_inspect", "kind": "text", "timeout": 20, "command": "cat /etc/init.d/shadowsocks; cat /run/codex-hysteria-guard.sh; cat /run/codex-hysteria-guard.pid; ps -o pid,args | grep -E '(hysteria|guard)' | grep -v grep"}

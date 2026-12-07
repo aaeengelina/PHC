@@ -1,0 +1,30 @@
+{
+    "version": "2.0.0",
+    "inputs": [
+        {"id": "jdyUsbPort", "type": "promptString", "description": "Physical USB-TTL COM port wired ONLY to JDY-31 (not Bluetooth COM)"}
+    ],
+    "tasks": [
+        {
+            "label": "JDY-31: configure 115200 via USB-TTL",
+            "type": "process",
+            "command": "${env:USERPROFILE}/.platformio/penv/Scripts/python.exe",
+            "args": ["${workspaceFolder}/tools/configure_jdy31.py", "${input:jdyUsbPort}"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Refresh PlatformIO IntelliSense database",
+            "type": "process",
+            "command": "${env:USERPROFILE}/.platformio/penv/Scripts/platformio.exe",
+            "args": ["run", "-e", "genericSTM32F103C8", "-t", "compiledb"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "presentation": {
+                "reveal": "silent",
+                "panel": "dedicated",
+                "showReuseMessage": false
+            },
+            "problemMatcher": []
+        }
+    ]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "008_start_udp_test",
+  "exit_code": 0,
+  "bytes_received": 978,
+  "elapsed_seconds": 2.257745,
+  "bytes_per_second": 433.18,
+  "output": " * Stopping Shadowsocks ... [ ok ]\n * Starting Shadowsocks ... [ ok ]\n=== UDP listener ===\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                    \nUNCONN 0      0                  *:8388            *:*    users:((\"hysteria-codex-\",pid=72007,fd=3))\n=== Public test certificate ===\n-----BEGIN CERTIFICATE-----\nMIIBtDCCAVqgAwIBAgIUEl58akIq3BVpYnPkq8xTgD+KQlQwCgYIKoZIzj0EAwIw\nHzEdMBsGA1UEAwwUbmF0LXZwcy10ZXN0LmludmFsaWQwHhcNMjYxMTE0MTUxMjUx\nWhcNMjcxMTE0MTUxMjUxWjAfMR0wGwYDVQQDDBRuYXQtdnBzLXRlc3QuaW52YWxp\nZDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABIq0sH3qKr5AKJCTPVyIXQIoaEVa\nONCVZvbRstbfRimhoPASa2k00uoR+Pib37EvjS0pDfSTL89bUop52ZZE68ejdDBy\nMB0GA1UdDgQWBBSqeun+qIZiQ5x3oATj3nR2OoH1nTAfBgNVHSMEGDAWgBSqeun+\nqIZiQ5x3oATj3nR2OoH1nTAPBgNVHRMBAf8EBTADAQH/MB8GA1UdEQQYMBaCFG5h\ndC12cHMtdGVzdC5pbnZhbGlkMAoGCCqGSM49BAMCA0gAMEUCIHGZvBCuYYRZDJIt\n5zRvqIwGfVVBV7YZkD2lLD1BRlg0AiEA483ULwX8nozIF2ncRXPD3m/c5o4JhYto\nPJ8ZDaNbbLQ=\n-----END CERTIFICATE-----\n\n"
+}

@@ -1,0 +1,2217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>从零调通：STM32F103C8T6 平衡车的三环串级控制</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm 16mm; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "SimSun", sans-serif;
+  font-size: 10.5pt; line-height: 1.72; color: #1a1a1a;
+  margin: 0; padding: 0;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+/* ---------- 标题 ---------- */
+h1 {
+  font-size: 22pt; line-height: 1.35; margin: 0 0 4mm 0; padding-bottom: 3mm;
+  border-bottom: 2.5pt solid #1f4e79; color: #1f4e79; text-align: center;
+  page-break-after: avoid;
+}
+h2 {
+  font-size: 15pt; margin: 9mm 0 3mm 0; padding: 2mm 0 2mm 3.5mm;
+  border-left: 4pt solid #1f4e79; background: #eef3f9; color: #16395a;
+  page-break-after: avoid; page-break-inside: avoid;
+}
+h3 {
+  font-size: 12.5pt; margin: 6mm 0 2mm 0; color: #1f4e79;
+  page-break-after: avoid;
+}
+h4 {
+  font-size: 11pt; margin: 4mm 0 1.5mm 0; color: #2d5f8b;
+  page-break-after: avoid;
+}
+/* ---------- 段落 ---------- */
+p { margin: 0 0 2.2mm 0; text-align: justify; }
+strong { color: #0d2b45; font-weight: 600; }
+em { color: #444; }
+a { color: #1f6feb; text-decoration: none; word-break: break-all; }
+hr.sep { border: 0; border-top: 1pt dashed #b8c4d0; margin: 6mm 0; }
+/* ---------- 行内代码 ---------- */
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 9pt; background: #f2f4f7; color: #b5312a;
+  padding: 0.4mm 1.2mm; border-radius: 1mm; border: 0.4pt solid #e1e5ea;
+  word-break: break-word;
+}
+/* ---------- 代码块 ---------- */
+pre.code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 8.2pt; line-height: 1.5;
+  background: #f7f9fb; border: 0.6pt solid #d6dee6; border-left: 3pt solid #6b8fb5;
+  border-radius: 1.2mm; padding: 2.5mm 3mm; margin: 2.5mm 0 3.5mm 0;
+  white-space: pre-wrap; word-break: break-all;
+  page-break-inside: avoid;
+}
+pre.code code {
+  background: none; border: 0; padding: 0; color: #1c1c1c; font-size: inherit;
+}
+/* ---------- 表格 ---------- */
+table {
+  border-collapse: collapse; width: 100%; margin: 2.5mm 0 4mm 0;
+  font-size: 9pt; page-break-inside: avoid;
+}
+th, td {
+  border: 0.6pt solid #c8d2dc; padding: 1.6mm 2mm;
+  text-align: left; vertical-align: top;
+}
+th {
+  background: #dce6f1; color: #16395a; font-weight: 600;
+  border-bottom: 1.2pt solid #1f4e79;
+}
+tbody tr:nth-child(even) { background: #f7f9fb; }
+/* ---------- 引用块 ---------- */
+blockquote {
+  margin: 3mm 0; padding: 2.5mm 3.5mm;
+  background: #fffaf0; border-left: 3.5pt solid #d9a441;
+  border-radius: 1mm; font-size: 9.8pt; color: #3a3a3a;
+  page-break-inside: avoid;
+}
+blockquote p { margin: 0 0 1.5mm 0; }
+blockquote p:last-child { margin-bottom: 0; }
+blockquote code { background: #fdf4e3; }
+/* ---------- 列表 ---------- */
+ul, ol { margin: 1.5mm 0 3mm 0; padding-left: 6mm; }
+li { margin: 0.8mm 0; text-align: justify; }
+</style>
+</head>
+<body>
+<h1>从零调通：STM32F103C8T6 平衡车的三环串级控制</h1>
+
+<blockquote>
+<p><strong>本章定位</strong>：这不是一篇“PID 原理综述”，而是一份<strong>装配手册</strong>。读完之后你应该能在一个只跑通了 GPIO/定时器/串口的 CubeMX 空工程上，从零把一台两轮平衡车立起来，并且知道每一个参数为什么取那个值。</p>
+<p><strong>读者前置</strong>：会写 C，用过 CubeMX 生成工程，知道 GPIO / 定时器 / PWM / 串口是什么，但<strong>没做过平衡车，也没独立整定过 PID</strong>。</p>
+<p><strong>目标平台</strong>：STM32F103C8T6（Cortex-M3，72 MHz，64 KB Flash，20 KB SRAM）。</p>
+<p><strong>样例硬件</strong>：MPU6050（I²C 姿态传感器）、带霍尔/GMR 编码器的直流减速电机 ×2、TB6612FNG 双路驱动、18650 电池组、48 mm 轮胎、MG310 减速电机（减速比 1:20.409）。</p>
+</blockquote>
+
+<hr class="sep"/>
+
+<h2>阅读本书前的一页速览</h2>
+
+<table>
+<tr><th>环</th><th>类型</th><th>输入</th><th>输出</th><th>执行周期</th><th>整定顺序</th></tr>
+<tr><td>直立环</td><td>PD</td><td>融合倾角 θ 与角速度</td><td>期望倾角修正量（等效 PWM 量 uθ）</td><td>5 ms</td><td>① 先</td></tr>
+<tr><td>速度环</td><td>PI（带一阶低通 + 积分限幅）</td><td>编码器换算车速 v</td><td>期望平衡角修正量 Δθ*</td><td>5 ms（喂入滤波后的 v）</td><td>② 中</td></tr>
+<tr><td>转向环</td><td>PD</td><td>遥控转向量 yaw_cmd 与转向角速度</td><td>左右差分量 uψ</td><td>5 ms</td><td>③ 后</td></tr>
+</table>
+
+<p>三环<strong>在同一个定时器中断里按下标顺序执行</strong>，最终合成两路 PWM：</p>
+
+<pre class="code"><code>PWM_left  = uθ + Δθ*·Kθ − uψ
+PWM_right = uθ + Δθ*·Kθ + uψ</code></pre>
+
+<blockquote>
+<p>注意上面这一行里 <code>uθ</code> 和 <code>Δθ*·Kθ</code> 用的是<strong>同一套符号与量纲</strong>（都是“PWM 计数”，见第 4 章）。这是初学者最容易搞错的地方，第 3 章会用一整节讲符号验证。</p>
+</blockquote>
+
+<hr class="sep"/>
+
+<h1>第 1 章 三环控制要解决什么问题</h1>
+
+<h2>1.1 先看清楚：一个环够不够？</h2>
+
+<p>假设你只写了直立环。直立环做的事很单纯：<strong>把车身拉回垂直</strong>。</p>
+
+<pre class="code"><code>uθ = Kp·(0 − θ) + Kd·(0 − ω)        // θ 为倾角，ω 为角速度</code></pre>
+
+<p>这里用了 PD 而不是 P，原因是：只用 P 时，系统是一个“弹簧”，但真实系统有<strong>相位滞后</strong>（传感器采样延迟 + 电机响应延迟 + 5 ms 的控制周期）。滞后让弹簧变成了“延迟的弹簧”，能量会周期性累积，于是车身在垂直位置附近来回振荡，你加大 Kp 只会让振荡更快、幅度更大。D 项看的是角速度而不是角度，它相当于“阻尼”，在车身还在往某个方向倒的时候就提前出力，把这部分能量吃掉。</p>
+
+<p>调得好，车能站住。然后你会遇到下面这个现象。</p>
+
+<h2>1.2 典型现象：能站住，但匀速漂走</h2>
+
+<p><strong>现象</strong>：车立在原地，你不碰它，它慢慢地、匀速地向后（或向前）移动，速度大约每秒几十厘米，撞到墙为止。推它一下，它会回到“站直”的姿态，但仍然继续以另一个速度漂。</p>
+
+<p><strong>为什么必然会漂？</strong> 关键点在于：<strong>直立环只约束角度，不约束位置，也不约束速度。</strong></p>
+
+<p>把直立环的作用拆开看：它把 θ 稳定在 0°（或某个你设定的机械中值）附近，误差在 ±0.5° 以内。但是——<strong>θ = 0° 并不等于车静止</strong>。车身只要带着一点点残余角度偏差 δθ，电机就会输出一个恒定力矩，车就会以恒定加速度前进或后退。反过来，车匀速运动时，车身可以完全垂直（θ = 0），因为匀速不需要净力矩，只需要克服一点滚动阻力。而克服滚动阻力所需的这个小力矩，在直立环看来就是“θ 必须略微偏离 0°”。</p>
+
+<p>于是形成了一个<strong>平衡点族</strong>：任意速度 v 都对应一个角度偏差 δθ(v)，都能让直立环“满意”。直立环对这个速度<strong>完全不敏感</strong>——这就是为什么它会漂，而且是匀速漂，不是加速漂（加速漂说明直立环连角度都没稳住）。</p>
+
+<p>用一句话概括：</p>
+
+<blockquote>
+<p><strong>直立环把角度钉死了，但角度和速度之间是“多对一”的关系。想要唯一的速度，必须再加一个环去约束速度。</strong></p>
+</blockquote>
+
+<blockquote>
+<p><strong>物理量的量级感</strong>：假设车身重心高度 h ≈ 100 mm，则 1° 的倾角对应重心水平偏移 h·tan1° ≈ <strong>1.7 mm</strong>。也就是说，直立环最终稳定的“角度误差”只要 1.7 mm 的位移就能造出来——而这个误差足以让车持续加速。这就是为什么要引入速度环，而不是“把角度调得更准一点”。</p>
+</blockquote>
+
+<h2>1.3 为什么速度环的输出是"修正期望平衡角 θ\*"，而不是直接加到 PWM 上</h2>
+
+<p>这是本章的核心问题。很多人第一反应是：</p>
+
+<pre class="code"><code>/* 错误示范：两个环直接相加 */
+pwm = 直立环输出 + 速度环输出;</code></pre>
+
+<p><strong>为什么这样不行？</strong> 三个层面的原因，从浅到深：</p>
+
+<h3>原因一：量纲不对，且无法各自独立调参</h3>
+
+<p>直立环的输出本质上是“为了维持这个角度所需的力矩/电流”，单位可以理解为 PWM 计数；速度环的输出单位是“为了修正这个速度需要的前倾角”，单位是<strong>度</strong>。把“度”和“PWM 计数”直接相加，等于把两个完全不同量纲的数扔进一个加法器。你能调通的唯一办法是碰巧找到一组数，一旦换电池、换地面、加负载，全部失效。</p>
+
+<h3>原因二：物理上，速度的改变<strong>必须</strong>经过倾角</h3>
+
+<p>这是最本质的原因。平衡车是<strong>欠驱动</strong>系统——它只有两个驱动轮，而你要同时控制倾角、速度、位置三个状态。它改变前进速度的唯一物理途径是<strong>先倾斜，靠重力分力矩加速，再用轮子追回来</strong>。</p>
+
+<pre class="code"><code>要加速 → 必须先前倾 → 靠重力产生向前的分力 → 轮子加速追赶身体 → 稳定在更高的速度</code></pre>
+
+<p>所以速度环<strong>只能</strong>是“我要更快 → 那就把期望平衡角往前推一点”。它不可能是“我多给一点力矩”。因为如果你直接加力矩，车会立刻加速，但角度还停在 0°，直立环马上会发现有加速度造成的前倾趋势，把力矩收回去——两个环互相打架，结果就是抖动或者原地发抖。</p>
+
+<h3>原因三：串级结构让两个环的“时间尺度”自动分开</h3>
+
+<p>正确的结构是<strong>串级（cascade）</strong>：速度环是<strong>外环</strong>，它的输出是直立环的<strong>设定值</strong>。</p>
+
+<pre class="code"><code>                    ┌──────────────┐
+  v* ──►(−)──►      │  速度环 PI    │──Δθ*──►┌──────────────┐
+        ▲           └──────────────┘        │   直立环 PD    │──uθ──►┌──────┐
+        │                  (外环, 慢)        └──────────────┘       │ 电机 │──► car
+        │                                          (内环, 快)        └──────┘
+        └──────────────── v ◄──────────────── 编码器 ◄─────────────────┘
+
+  θ* = θ_trim(机械中值) + Δθ*        ← 速度环“修改”了直立环的目标</code></pre>
+
+<p>这个结构带来一个自动的好处：<strong>外环的响应速度天然必须比内环慢</strong>。因为外环的输出要经过内环才能影响被控对象，如果外环比内环快，内环还没跟上外环就改了主意，系统必然振荡。所以：</p>
+
+<ul>
+<li>直立环（内环）必须在<strong>几十毫秒</strong>尺度上响应 —— 由倒立摆时间常数决定，见 1.5 节；</li>
+<li>速度环（外环）必须在<strong>几百毫秒</strong>尺度上响应 —— 你可以有意把它调得“迟钝”一点。</li>
+</ul>
+
+<p>这个“内外环时间常数相差 3~5 倍以上”的关系，就是第 5 章整定顺序（先内环后外环）的根本原因。<strong>先调速度环是不可能的</strong>，因为内环没稳住时，速度环的任何输出都会让车倒掉。</p>
+
+<h2>1.4 转向环为什么可以并联叠加</h2>
+
+<p>直立环和速度环构成了<strong>串级</strong>（串联）：速度环的输出进入直立环。但转向环是<strong>并联</strong>的：它不修改直立环的目标，而是直接和其他环的输出相加。</p>
+
+<p>为什么可以直接加？因为转向和直立作用在<strong>不同的自由度和不同的对称性</strong>上：</p>
+
+<table>
+<tr><th></th><th>直立/速度环</th><th>转向环</th></tr>
+<tr><td>控制目标</td><td>绕<strong>横轴</strong>（y 轴）的倾倒</td><td>绕<strong>竖直轴</strong>（z 轴）的偏航</td></tr>
+<tr><td>对两轮的作用</td><td>左右<strong>同号</strong>（同方向）</td><td>左右<strong>反号</strong>（差动）</td></tr>
+<tr><td>是否影响对方</td><td>差动不影响俯仰平衡</td><td>同号不影响偏航</td></tr>
+</table>
+
+<p>关键在最后一行：</p>
+
+<ul>
+<li>左右轮<strong>同号</strong>加减速 → 产生俯仰方向的力矩 → 影响直立，<strong>不产生净偏航力矩</strong>（两轮力矩相消）；</li>
+<li>左右轮<strong>反号</strong>加减速 → 产生偏航力矩 → 影响转向，<strong>不产生净俯仰力矩</strong>（因为两轮的推力和反推力在横向上抵消，力臂对称）。</li>
+</ul>
+
+<p>这两种作用在理想线性模型下是<strong>解耦</strong>的（数学上叫“正交”）。因此可以把转向环的输出直接叠加到左右轮，而不干扰直立环的工作点。</p>
+
+<h3>1.4.1 叠加规则："左右同号 + 左右反号"</h3>
+
+<p>设：</p>
+
+<ul>
+<li><code>uθ</code> = 直立环输出（含速度环修正后的等效量），单位 PWM 计数；</li>
+<li><code>uψ</code> = 转向环输出，单位 PWM 计数（正 = 向右转）。</li>
+</ul>
+
+<p>则：</p>
+
+<pre class="code"><code>pwm_left  = uθ - uψ;      /* uψ&gt;0（右转）时，左轮加速 */
+pwm_right = uθ + uψ;      /*             右轮减速 */</code></pre>
+
+<p><strong>符号为什么是这样？</strong> 要让车向右转，车体必须绕 z 轴顺时针（从上往下看）转，也就是<strong>左轮转得比右轮快</strong>。所以 <code>uψ &gt; 0</code> 时给左轮 <code>+uψ</code>、右轮 <code>−uψ</code>。</p>
+
+<p>不同的人对“正方向”的定义不同（这取决于你定义 θ 的正方向、编码器计数方向、以及哪一侧是左轮）。<strong>规则本身不固定，但必须自洽</strong>。本书采用的约定是：</p>
+
+<blockquote>
+<p><strong>约定</strong>：</p>
+<ul><li><code>uψ &gt; 0</code> 表示“右转”；</li><li>编码器计数增加 = 该轮<strong>向前</strong>转 = 该轮 PWM 为正；</li><li>两轮 <code>pwm</code> 同号为正时，车往<strong>前</strong>走；</li><li>θ &gt; 0 表示车<strong>前倾</strong>（车头向下的方向）。</li></ul>
+</blockquote>
+
+<p>如果你改动了其中任何一条，第 3 章和第 6 章的符号检查步骤都要重做一遍。</p>
+
+<blockquote>
+<p><strong>⚠️ 工程实践提醒</strong>：叠加时 <code>uθ + uψ</code> 可能超过 PWM 上限。第 4 章会给出“先合成、再限幅”的写法。但要注意——<strong>限幅本身会破坏解耦</strong>。如果 <code>uθ + uψ</code> 被削到上限，那么实际输出的左右差分就小于 <code>2·uψ</code>，转向就会变慢。这就是为什么直立环必须留有余量（第 5 章会提到“Kp 不要贪大”的另一个理由）。不要试图用“先限幅再叠加”来规避这个问题，因为那样会把直立环自己削掉，直接倒车。</p>
+</blockquote>
+
+<h2>1.5 一个必须知道的数字：倒立摆的时间常数</h2>
+
+<p>为什么控制周期要 5 ms？为什么直立环不能慢慢来？</p>
+
+<p>倒立摆的线性化模型里，有一个特征时间：</p>
+
+<pre class="code"><code>τ_tip ≈ √(h / g)</code></pre>
+
+<p>其中 h 是<strong>重心高度</strong>（从轮轴到车体质量中心的垂直距离），g = 9.81 m/s²。</p>
+
+<table>
+<tr><th>重心高度 h</th><th>τ_tip</th></tr>
+<tr><td>100 mm</td><td>101 ms</td></tr>
+<tr><td>150 mm</td><td>124 ms</td></tr>
+</table>
+
+<p>这个数字的含义是：<strong>如果你什么都不做，车身从垂直状态倒下所经过的特征时间就是 τ_tip。</strong> 控制周期必须远小于它——一般取 <strong>1/20 到 1/10</strong>：</p>
+
+<ul>
+<li>τ_tip ≈ 100 ms → 控制周期应取 <strong>5~10 ms</strong>；</li>
+</ul>
+
+<ul>
+<li>5 ms 周期对应 200 Hz，是 τ_tip 的 1/20，是一个<strong>安全的工程选择</strong>。</li>
+<li>本项目的实际选择是 5 ms（200 Hz），这是兼顾了 C8T6 的 I²C 读传感器耗时与滤波效果的折中。</li>
+</ul>
+
+<h3>5 ms 周期够不够测速？—— 一个容易被忽略的量化误差</h3>
+
+<p>速度环的输入来自编码器在 5 ms 内的计数差。这里有一个硬性物理限制：<strong>在 5 ms 窗口内，编码器至少要走 1 个计数，你才能测出一个非零速度。</strong></p>
+
+<p>以本项目的机械参数估算（减速比 1:20.409，轮径 48 mm → 轮周长 U = π × 48 mm ≈ 0.151 m，电机轴每转前进 U/20.409 ≈ 7.39 mm）：</p>
+
+<table>
+<tr><th>编码器线数（电机轴每转脉冲数 CPR，单边）</th><th>四倍频后 ICPR</th><th>1.0 m/s 时计数率</th><th>5 ms 内计数</th><th>最低可辨识速度（1 计数/5 ms）</th></tr>
+<tr><td>12</td><td>48</td><td>≈ 6 800 /s</td><td>34</td><td>≈ 32 mm/s</td></tr>
+<tr><td>13</td><td>52</td><td>≈ 7 400 /s</td><td>37</td><td>≈ 29 mm/s</td></tr>
+<tr><td>30</td><td>120</td><td>≈ 17 000 /s</td><td>85</td><td>≈ 13 mm/s</td></tr>
+<tr><td>64</td><td>256</td><td>≈ 36 000 /s</td><td>182</td><td>≈ 6 mm/s</td></tr>
+</table>
+
+<p><strong>读者必须自己填这一列</strong>：查你的电机手册，找到“编码器线数”或“每转脉冲数”（注意区分单边计数还是四倍频计数），代入上表公式。<strong>线数太少（如 12 或 13 线）时，5 ms 采样窗口的量化误差会达到 30 mm/s 量级，速度环会因此抖动。</strong> 这时有两个办法：① 把速度环的采样窗口拉长到 10~20 ms（见第 2 章 TIM4 周期，和第 4 章的滤波器）；② 用“脉冲间隔法”（测相邻两个脉冲之间的时间）代替“固定窗口计数法”，但那样需要额外的输入捕获，超出本章范围。</p>
+
+<blockquote>
+<p><strong>判断方法</strong>：把车悬空，让轮子以大约 1 m/s 的速度转，用串口打印 5 ms 内的计数差。如果这个值在 10~40 之间大幅跳动，说明你的编码器线数就在这个量级，速度环务必加低通并放慢。</p>
+</blockquote>
+
+<h2>1.6 自检问题</h2>
+
+<ol>
+<li>一辆车只写了直立环，能站住但持续向后匀速漂。现在有人提议“把直立环的 Kp 调大 20% 来解决漂移”，请说明这个做法为什么无效，并指出你预期它会产生什么新现象。</li>
+<li>如果把速度环的输出直接加到 PWM 上（而不是去修正 θ*），在<strong>只考虑单环</strong>的简化模型下，系统在数学上看起来也能收敛。请说出真实硬件上会出现的至少两种异常现象，并解释是哪两个环在“打架”。</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>第 2 章 C8T6 外设资源与 HAL 配置的工程映射</h1>
+
+<h2>2.1 先做资源盘点：C8T6 有什么、你用了什么</h2>
+
+<p>STM32F103C8T6 是 LQFP48 封装，可用外设远比 STM32F103RCT6 之类的型号少。做平衡车之前必须先把这张表填满，因为<strong>一旦某个外设被占用，再想改就是动大手术</strong>。</p>
+
+<table>
+<tr><th>需求</th><th>选择的外设</th><th>引脚</th><th>理由</th></tr>
+<tr><td>双路 PWM 输出</td><td><strong>TIM1</strong> CH1 / CH4（或 CH1/CH2）</td><td>PA8 / PA11（或 PA8/PA9）</td><td>高级定时器，<strong>带互补输出和死区</strong>，且挂在 APB2（72 MHz）上，分频分辨率高</td></tr>
+<tr><td>左轮编码器</td><td><strong>TIM2</strong> 编码器模式 TI12</td><td>PA0 / PA1</td><td>16 位计数器（0~65535），通用定时器，挂在 APB1（36 MHz，但定时器时钟 ×2 = 72 MHz）</td></tr>
+<tr><td>右轮编码器</td><td><strong>TIM3</strong> 编码器模式 TI12</td><td>PA6 / PA7</td><td>同上</td></tr>
+<tr><td>控制节拍</td><td><strong>TIM4</strong> 定时中断</td><td>内部</td><td>通用定时器，只做时基，不占用引脚</td></tr>
+<tr><td>姿态传感器</td><td><strong>I²C1</strong></td><td>PB6(SCL) / PB7(SDA)</td><td>MPU6050 固定 I²C 接口，硬件 I²C 免去软模拟的开销</td></tr>
+<tr><td>调试输出</td><td><strong>USART1</strong></td><td>PA9(TX) / PA10(RX)</td><td>串口打印角度、速度、PWM，是整定阶段最重要的工具</td></tr>
+<tr><td>电机方向控制</td><td><strong>GPIO</strong>（普通推挽）</td><td>见下文</td><td>TB6612 的 AIN1/AIN2/BIN1/BIN2/STBY</td></tr>
+<tr><td>电池电压检测</td><td><strong>ADC1_INxx</strong> + 分压</td><td>建议 PB0 (ADC1_IN8)</td><td>用于第 6 章的“电压下降补偿”</td></tr>
+</table>
+
+<h3>2.1.1 一个重要的资源冲突：PA9/PA10 与 TIM1</h3>
+
+<p><strong>这是 C8T6 做平衡车最容易踩的坑，没有之一。</strong></p>
+
+<p><code>PA9</code> 同时是 <code>USART1_TX</code> 和 <code>TIM1_CH2</code>；<code>PA10</code> 同时是 <code>USART1_RX</code> 和 <code>TIM1_CH3</code>。<strong>一个引脚同一时间只能有一个复用功能。</strong></p>
+
+<p>所以：</p>
+
+<blockquote>
+<p><strong>如果你的 PWM 用了 TIM1_CH2(PA9) / TIM1_CH3(PA10)，你就不能再用 USART1 打印调试信息。</strong> 而调试串口对整定阶段是刚需。</p>
+</blockquote>
+
+<p><strong>解决方案</strong>（任选其一，推荐方案 A）：</p>
+
+<ul>
+<li><strong>方案 A（推荐，本项目采用）</strong>：TIM1 只用 <strong>CH1(PA8) + CH4(PA11)</strong>，把 PA9/PA10 完整留给 USART1。PA8/PA11 都是独立的引脚，不与其他复用冲突。注意 CH4 必须以 <code>TIM_OC4Init</code> 初始化，且它的默认极性需要和 CH1 一致（后文给配置）。</li>
+<li>方案 B：PWM 用 TIM1_CH1 + TIM1_CH2(PA9)，串口换到 USART2（PA2/PA3）。代价是 PA2/PA3 被占，且 USART2 在 APB1 上，波特率精度稍差（但 115200 完全够用）。</li>
+<li>方案 C：PWM 换到 TIM1_CH1 + TIM3 的通道——<strong>不可行</strong>，TIM3 已经被右编码器占了。</li>
+<li>方案 D：用 TIM2 做 PWM——<strong>不可行</strong>，TIM2 被左编码器占了。</li>
+</ul>
+
+<p><strong>结论</strong>：C8T6 上 3 个通用定时器 + 1 个高级定时器，去掉 TIM4 做时基，只剩 TIM1 能出 PWM。<strong>TIM1 的两个通道必须避开 PA9/PA10</strong>。这不是“优化建议”，是硬约束。</p>
+
+<h2>2.2 为什么编码器测速必须用定时器硬件计数，而不是外部中断计数</h2>
+
+<p>初学者最直觉的做法是：编码器 A 相接到 GPIO 外部中断，每次中断就 <code>count++</code>。这个做法在实验板上“看起来能用”，在平衡车上<strong>一定会出问题</strong>。原因如下：</p>
+
+<h3>原因一：中断频率不可预测，会挤占控制节拍</h3>
+
+<p>算一笔账。设编码器四倍频后每转 1200 个计数（ICPR = 1200），电机转速 400 RPM（额定），则计数率为：</p>
+
+<pre class="code"><code>1200 × 400 / 60 = 8 000 次/秒（两个轮子合计 16 000 次/秒）</code></pre>
+
+<p>在 72 MHz 的 C8T6 上，一次 GPIO 外部中断的进入+退出（<code>HAL_GPIO_EXTI_Callback</code> 要遍历判断引脚）保守估计 2~5 μs，16 000 次/秒就吃掉 <strong>32~80 ms/s，即 3%~8% 的 CPU</strong>。这个比例看起来不高，但问题是<strong>它是突发性的</strong>：车在低速时几乎不产生中断，高速时瞬间涌入大量中断。而你的控制中断每 5 ms 必须准时执行——一旦控制中断和一堆编码器中断撞车，控制中断就要排队等待，<strong>节拍立刻抖动</strong>，第 6 章会讲这直接表现为车身高频抖动。</p>
+
+<h3>原因二：低速时会丢计数，且无法察觉</h3>
+
+<p>更致命的是：多路编码器中断 + I²C 中断 + 控制中断同时存在时，如果中断嵌套处理不当（或者某一刻在临界区里关了中断），<strong>编码器脉冲会被直接丢掉</strong>，而你完全不知道丢了多少。硬件计数器则不会丢——它由定时器的输入捕获电路直接驱动计数器寄存器，<strong>不经过 CPU，不经过中断</strong>。</p>
+
+<h3>原因三：硬件计数模式是免费的“四倍频 + 方向判断”</h3>
+
+<p><code>TIM_ENCODERMODE_TI12</code> 模式下，定时器自动对 A、B 两相的<strong>所有边沿</strong>计数（每相上升沿+下降沿 → 四倍频），并且<strong>自动判断方向</strong>（正转加、反转减）。你只需要读一次 <code>CNT</code> 寄存器，中断频率降到 <strong>200 Hz</strong>（每个控制周期读一次），CPU 占用几乎为零。</p>
+
+<h3>代价与注意事项</h3>
+
+<p>硬件计数不是没有代价，需要处理两件事：</p>
+
+<ol>
+<li><strong>16 位计数器会溢出</strong>。<code>CNT</code> 范围 0~65535，超过就回绕。解决办法是用有符号减法：</li>
+</ol>
+
+<pre class="code"><code>   int16_t delta = (int16_t)(cnt_now - cnt_last);</code></pre>
+
+<p>这一句同时解决了回绕问题（利用 <code>int16_t</code> 的补码特性：<code>0 - 65535</code> 经截断为 16 位后等于 <code>+1</code>）。<strong>前提是两次采样之间计数变化不超过 ±32767</strong>，对 5 ms 窗口来说，这要求转速不超过约 32767/0.005 = 6.5 M 计数/秒，物理上不可能达到。</p>
+
+<ol>
+<li><strong>A/B 相的硬件极性要能区分方向</strong>。如果两相接线接反了（比如把 A 接到 CH2、B 接到 CH1），计数方向会整体反向，这正是第 6 章“编码器方向与 PWM 不一致”这个翻车点的来源之一。</li>
+</ol>
+
+<h3>本项目的实际情况（对照）</h3>
+
+<p>你当前的工程里，<code>Core/Src/encoder.c</code> <strong>同时存在两套实现</strong>：</p>
+
+<ul>
+<li>第 14~133 行：基于 TIM2/TIM3 硬件计数的实现（<code>Encoder_CounterDelta</code>，第 30~34 行）——<strong>这是正确方向</strong>；</li>
+<li>第 65~133 行：基于 GPIO 外部中断的状态机实现（<code>Encoder_ISR</code>、<code>trans_table</code>、<code>HAL_GPIO_EXTI_Callback</code>）——<strong>这是应该删掉的旧方案</strong>。</li>
+</ul>
+
+<p>两套代码并存的问题是：<code>HAL_TIM_PeriodElapsedCallback</code> 在记录 <code>encoder_*_delta</code> 之后，<strong>又把中断计数的那套数据写进了同名变量</strong>（<code>Encoder_ISR</code> 里的 <code>enc-&gt;delta += step</code>），两份数据互相污染。<strong>在开始整定前，请把第 65 行之后的外部中断代码整段删除</strong>，只保留硬件计数路径。</p>
+
+<h2>2.3 CubeMX 关键配置清单</h2>
+
+<p>下面按外设分组给出<strong>每一项关键配置和它的理由</strong>。本书不贴 CubeMX 生成的完整代码（那是几百行样板），只贴<strong>你需要理解的那几行</strong>。</p>
+
+<h3>2.3.1 系统时钟（RCC / Clock Configuration）</h3>
+
+<table>
+<tr><th>配置项</th><th>取值</th><th>为什么</th></tr>
+<tr><td>HSE</td><td>Crystal/Ceramic Resonator</td><td>用外部 8 MHz 晶振，精度比内部 HSI 高，串口波特率和 I²C 时序都依赖它</td></tr>
+<tr><td>PLL Source</td><td>HSE</td><td>—</td></tr>
+<tr><td>PLLMUL</td><td>×9</td><td>8 MHz × 9 = 72 MHz，C8T6 最高主频</td></tr>
+<tr><td>SYSCLK</td><td>PLLCLK</td><td>—</td></tr>
+<tr><td>AHB Prescaler</td><td>/1</td><td>HCLK = 72 MHz</td></tr>
+<tr><td><strong>APB1 Prescaler</strong></td><td><strong>/2</strong></td><td>PCLK1 = 36 MHz（APB1 最大 36 MHz）→ <strong>APB1 定时器时钟 ×2 = 72 MHz</strong></td></tr>
+<tr><td>APB2 Prescaler</td><td>/1</td><td>PCLK2 = 72 MHz → APB2 定时器时钟 = 72 MHz</td></tr>
+<tr><td>Flash Latency</td><td>2 WS</td><td>72 MHz 下必须 2 个等待周期，否则取指出错</td></tr>
+</table>
+
+<blockquote>
+<p><strong>为什么必须记住 72 MHz 这个数？</strong> 因为后面所有定时器的分频系数都从它算起。一个常见的错误是以为 APB1 是 36 MHz 就直接按 36 MHz 算 TIM2/TIM3 的时钟——<strong>这是错的</strong>。APB1 分频不为 1 时，定时器时钟会自动 ×2，所以 <strong>TIM2/TIM3/TIM4 都是 72 MHz 时钟</strong>。</p>
+</blockquote>
+
+<h3>2.3.2 TIM1：双路 PWM（PA8 = CH1，PA11 = CH4）</h3>
+
+<table>
+<tr><th>配置项</th><th>取值</th><th>计算 / 理由</th></tr>
+<tr><td>Clock Source</td><td>Internal Clock</td><td>—</td></tr>
+<tr><td><strong>Prescaler</strong></td><td><strong>0</strong></td><td>不预分频，计数频率 = 72 MHz</td></tr>
+<tr><td><strong>Counter Period (ARR)</strong></td><td><strong>7199</strong></td><td>见下</td></tr>
+<tr><td>Counter Mode</td><td>Up</td><td>边沿对齐，简单可靠（中心对齐会降低有效频率并让计算变复杂）</td></tr>
+<tr><td>auto-reload preload</td><td>Enable</td><td>让 ARR 的更新在下一个周期生效，避免调整参数时产生毛刺</td></tr>
+<tr><td><strong>CH1 / CH4 Mode</strong></td><td><strong>PWM Generation CHx</strong></td><td>—</td></tr>
+<tr><td><strong>PWM Mode</strong></td><td><strong>PWM mode 1</strong></td><td>向上计数时 CNT &lt; CCR 输出有效电平</td></tr>
+<tr><td><strong>CH Polarity</strong></td><td><strong>High</strong></td><td>CCR = 0 时输出常低（电机全停），CCR = ARR 时输出常高。<strong>极性为 High 时，占空比 = CCR/(ARR+1)</strong></td></tr>
+<tr><td>GPIO Speed</td><td>High</td><td>10 kHz 的 PWM 上升沿需要足够驱动能力，Low 速度会导致边沿变缓、功耗增加</td></tr>
+</table>
+
+<p><strong>ARR 怎么来？</strong></p>
+
+<pre class="code"><code>PWM 频率 = 定时器时钟 / ((Prescaler + 1) × (ARR + 1))</code></pre>
+
+<p>要求 PWM 频率在人耳听不见的范围内（&gt; 8 kHz，最好接近 20 kHz），且不能太高（TB6612 的开关损耗）。</p>
+
+<table>
+<tr><th>ARR</th><th>PWM 频率</th><th>占空比分辨率</th></tr>
+<tr><td>7199</td><td>72 MHz / 7200 = <strong>10 kHz</strong></td><td>1/7200 ≈ 0.014%</td></tr>
+<tr><td>3599</td><td><strong>20 kHz</strong></td><td>1/3600 ≈ 0.028%</td></tr>
+<tr><td>999</td><td>72 kHz</td><td>0.1%</td></tr>
+</table>
+
+<p><strong>推荐 ARR = 7199（10 kHz）</strong>。理由：10 kHz 已经在听觉范围之外（20 kHz 是上限附近，TB6612 在 20 kHz 时发热略高），且 7199 的分辨率足够——直立环的 Kp 通常让 1° 的误差对应几十到几百个 PWM 计数（见第 5 章表格），7200 的量程不会让它“够不到”。<strong>不要用 ARR = 999</strong>，那会让 1 个计数的量化误差就相当于 0.1% 占空比，低速时抖动明显。</p>
+
+<blockquote>
+<p><strong>注意：<code>Period</code> 在 CubeMX 里填的是 ARR，<code>Prescaler</code> 填的是 PSC。</strong> 很多人把 <code>Period = 7200</code> 填进去，实际频率变成 72e6/7201 ≈ 9998.6 Hz，还差一点点——虽然 10 kHz 本来就听不见，但养成“PSC 和 ARR 都写 (目标值 − 1)”的习惯，后面算编码器分频时才不会错。</p>
+</blockquote>
+
+<p><strong>一个必须知道的硬件行为</strong>：TIM1 是<strong>高级定时器</strong>，它的输出要经过一个 <code>BDTR</code> 寄存器里的 <code>MOE</code>（Main Output Enable）位。CubeMX 会在 <code>HAL_TIM_MspPostInit</code> 和 <code>HAL_TIM_PWM_Start</code> 里处理，但<strong>如果你手动配置</strong>，忘记 <code>__HAL_TIM_MOE_ENABLE(&amp;htim1)</code> 的话，PWM 引脚会一直是低电平——你会以为驱动坏了或程序没跑，实际只是 MOE 没开。这是高级定时器最常见的“神秘不工作”。</p>
+
+<p><strong>TB6612 的接线</strong>（GPIO，普通推挽输出）：</p>
+
+<table>
+<tr><th>TB6612 引脚</th><th>STM32 引脚（示例）</th><th>说明</th></tr>
+<tr><td>PWMA</td><td>PA8 (TIM1_CH1)</td><td>左轮 PWM</td></tr>
+<tr><td>AIN1</td><td>PB1</td><td>左轮方向 1</td></tr>
+<tr><td>AIN2</td><td>PB2</td><td>左轮方向 2</td></tr>
+<tr><td>PWMB</td><td>PA11 (TIM1_CH4)</td><td>右轮 PWM</td></tr>
+<tr><td>BIN1</td><td>PB3</td><td>右轮方向 1</td></tr>
+<tr><td>BIN2</td><td>PB4</td><td>右轮方向 2</td></tr>
+<tr><td>STBY</td><td>PB5</td><td>使能，<strong>必须拉高</strong>；上电先拉低、初始化完成后再拉高，可以避免上电乱转</td></tr>
+<tr><td>VM</td><td>电池正极（7~12 V）</td><td>—</td></tr>
+<tr><td>GND</td><td>电池负极 + STM32 GND</td><td><strong>共地</strong>，且走线要粗，电机电流不能经过 MCU 的地</td></tr>
+</table>
+
+<blockquote>
+<p><strong>注意 PB3/PB4 是 JTAG 引脚</strong>（JTDO / NJTRST）。如果你用 <strong>ST-Link 的 JTAG 模式</strong>或需要 SWO 调试，PB3/PB4 会被占。CubeMX 要在 SYS → Debug 里选 <strong>Serial Wire</strong>（只保留 PA13/PA14），才能把 PB3/PB4 释放成普通 GPIO。选成 <code>JTAG (4 pins)</code> 或 <code>Trace Asynchronous</code> 会导致 PB3/PB4 无法当 GPIO 用，PWM 输出无效。</p>
+</blockquote>
+
+<h3>2.3.3 TIM2 / TIM3：编码器模式</h3>
+
+<table>
+<tr><th>配置项</th><th>取值</th><th>为什么</th></tr>
+<tr><td>Combined Channels</td><td><strong>Encoder Mode</strong></td><td>直接把 CH1/CH2 配置成编码器输入</td></tr>
+<tr><td><strong>Encoder Mode</strong></td><td><strong>TI1 and TI2</strong>（TI12）</td><td>四倍频：A、B 相的双边沿都计数，分辨率最高</td></tr>
+<tr><td>Prescaler</td><td>0</td><td>编码器输入不需要预分频</td></tr>
+<tr><td><strong>Counter Period (ARR)</strong></td><td><strong>65535</strong></td><td>用满 16 位，减少溢出频率（回绕由软件处理，见 2.2）</td></tr>
+<tr><td>IC1/IC2 Polarity</td><td>Rising</td><td>配合 TI12 模式，双边沿由硬件处理</td></tr>
+<tr><td><strong>IC1/IC2 Filter</strong></td><td><strong>0</strong>（先试）或 3~6</td><td><strong>这是低速稳定性关键</strong>，见下文</td></tr>
+<tr><td>IC1/IC2 Prescaler</td><td>DIV1</td><td>不分频</td></tr>
+</table>
+
+<p><strong>关于 IC Filter（输入滤波）</strong>：这是 CubeMX 里最容易被忽略、但直接影响测速的选项。它的作用是<strong>在硬件上滤掉数 MHz 级的高频毛刺</strong>（电机换向火花、PWM 耦合）。取值 0 表示不滤波，取值 15 表示最长采样。对长线缆、电机线靠近编码器线的场合，<strong>把 Filter 设为 3~6 能显著减少误计数</strong>。判断方法：手推电机以恒定速度转，串口打印计数率，看是否稳定；如果有大量跳变，就把 Filter 往上加。</p>
+
+<p><strong>编码器线数（CPR）怎么填进工程？</strong> 这不需要 CubeMX 配置，但你需要一个常量：</p>
+
+<pre class="code"><code>/* 以电机轴线数 CPR0 为单位；四倍频后 ICPR = 4 × CPR0
+ * 例：CPR0 = 13（常见 GMR/霍尔电机）
+ *     ICPR = 52 counts/电机转 */
+#define ENCODER_LINES_MOTOR    13      /* ← 查你的电机手册后修改 */
+#define ENCODER_ICPR           (4 * ENCODER_LINES_MOTOR)
+#define GEAR_RATIO             20.409f /* 注意：不是 20，见 README */
+#define WHEEL_DIAMETER_M       0.048f  /* 48 mm 轮胎 */</code></pre>
+
+<p><strong>速度换算（第 4 章的速度环会用到）</strong>：</p>
+
+<pre class="code"><code>车速 v [m/s] = 计数率 [counts/s] / ICPR × (π × D / GEAR_RATIO)</code></pre>
+
+<p>以 CPR0 = 13（ICPR = 52）为例：</p>
+<ul>
+<li>车速 1.0 m/s → 计数率 ≈ 1.0 / (π×0.048/20.409) × 52 ≈ <strong>7 400 counts/s</strong>；</li>
+<li>5 ms 内约 <strong>37 个计数</strong>，量化误差约 ±2.7%（1/37），这是可以接受的；</li>
+<li>若 CPR0 = 12，5 ms 内约 34 个计数，误差约 2.9%。</li>
+</ul>
+
+<p><strong>读者换算步骤</strong>：① 从电机手册查 <code>CPR0</code>（注意是“电机轴”还是“输出轴”，输出轴的要除以减速比）；② 把 <code>GEAR_RATIO</code> 填成真实值（1:20.409，<strong>不要用标注的 1:20</strong>，0.4% 的误差在长距离速度环上会累积成可测量的偏差）。</p>
+
+<h3>2.3.4 TIM4：控制节拍（5 ms）</h3>
+
+<table>
+<tr><th>配置项</th><th>取值（本项目现有）</th><th>取值（若要精确 5 ms）</th><th>说明</th></tr>
+<tr><td>Clock Source</td><td>Internal</td><td>Internal</td><td>—</td></tr>
+<tr><td>Prescaler</td><td><strong>7199</strong></td><td>7199</td><td>72 MHz / (7199+1) = <strong>10 kHz</strong> 计数频率，即 1 计数 = 100 μs</td></tr>
+<tr><td>Counter Period (ARR)</td><td><strong>99</strong></td><td><strong>49</strong></td><td>10 kHz 计数下，ARR=99 → 每 100 计数 = <strong>10 ms</strong>；ARR=49 → <strong>5 ms</strong></td></tr>
+<tr><td>NVIC</td><td>使能</td><td>使能</td><td>见 2.3.5 优先级</td></tr>
+</table>
+
+<blockquote>
+<p><strong>注意</strong>：PSC=7199 + ARR=99 得到的是 <strong>10 ms (100 Hz)</strong>，不是 5 ms。本节按你当前工程的 10 ms 起步——<strong>对于 CPR0 ≥ 12 的编码器，10 ms 窗口的量化误差只有 5 ms 的一半</strong>，调通直立环之后如果发现速度环响应太慢，再改成 ARR=49。</p>
+</blockquote>
+
+<p><strong>改成 5 ms 时必须同步改三处</strong>，否则速度值的量级全错：</p>
+
+<ol>
+<li>TIM4 的 <code>Period</code>：99 → <strong>49</strong>；</li>
+<li>编码器换算系数：<code>ENCODER_SAMPLE_HZ</code> 从 <code>100</code> → <code>200</code>（函数 <code>encoder_*_speed_cps</code> 里的乘数）；</li>
+<li>速度环的低通滤波系数 α（第 4 章公式，dt 从 0.010 变成 0.005）。</li>
+</ol>
+
+<p><strong>关键原则：控制节拍必须由定时器中断驱动，绝不能用 <code>HAL_Delay()</code> 主循环</strong>。<code>HAL_Delay</code> 的精度取决于 SysTick，而且你在主循环里做 OLED 刷新、串口打印时会带来几十毫秒的偏差——这个偏差会直接进入积分项的 <code>dt</code>，让速度环积分饱和。</p>
+
+<h3>2.3.5 NVIC 优先级：这是串级控制的"地基"</h3>
+
+<p>C8T6 是 Cortex-M3，4 位优先级，CubeMX 的 <code>NVIC_PRIORITYGROUP_4</code> 表示 <strong>4 位全部给抢占优先级，0 位给子优先级</strong>（共 16 级，数值越小优先级越高）。</p>
+
+<table>
+<tr><th>中断</th><th>抢占优先级</th><th>理由</th></tr>
+<tr><td><strong>TIM4（控制节拍）</strong></td><td><strong>0（最高）</strong></td><td>控制周期的准时性 &gt; 一切。它被延迟 1 ms，直立环就会失控</td></tr>
+<tr><td>I²C1（如果用中断/DMA）</td><td>1</td><td>必须在控制中断之前完成，但不应打断控制</td></tr>
+<tr><td>USART1（RX）</td><td>2</td><td>只收遥控指令，可以晚一点</td></tr>
+<tr><td>SysTick</td><td>15</td><td><strong>最低</strong>（CubeMX 默认值），保证 <code>HAL_Delay</code> 不会干扰控制</td></tr>
+</table>
+
+<p><strong>为什么 TIM4 必须最高？</strong> 因为<strong>控制律的正确性依赖于采样周期的严格恒定</strong>。D 项是“角度差 / dt”，积分项是“误差 × dt”，如果 dt 抖动 20%，D 项就变成一个忽大忽小的噪声放大器，表现为车身高频抖动——这正是第 6 章“中断周期过长导致抖动”要讲的现象。</p>
+
+<p><strong>一个陷阱</strong>：很多人为了省事，在控制中断里直接调用 <code>HAL_I2C_Mem_Read</code> 读 MPU6050。这个调用是<strong>阻塞的</strong>，如果 I²C 总线因为传感器异常而等待，<code>HAL_I2C</code> 的超时（100 ms）会把整个控制节拍卡死 100 ms——车早就倒了。正确做法见第 3 章：<strong>在控制中断里只读缓存的姿态数据，I²C 读取放在主循环或更低优先级的任务里</strong>；如果确实需要在中断里读，必须把超时设成极短（如 1~2 ms），并检查返回值。</p>
+
+<h3>2.3.6 本节小结：引脚分配总表</h3>
+
+<table>
+<tr><th>功能</th><th>引脚</th><th>外设/模式</th></tr>
+<tr><td>左轮编码器 A/B</td><td>PA0 / PA1</td><td>TIM2_CH1/CH2，Encoder TI12</td></tr>
+<tr><td>右轮编码器 A/B</td><td>PA6 / PA7</td><td>TIM3_CH1/CH2，Encoder TI12</td></tr>
+<tr><td>左轮 PWM</td><td>PA8</td><td>TIM1_CH1，PWM1，High</td></tr>
+<tr><td>右轮 PWM</td><td>PA11</td><td>TIM1_CH4，PWM1，High</td></tr>
+<tr><td>电机方向</td><td>PB1/PB2（左），PB3/PB4（右）</td><td>GPIO 推挽输出</td></tr>
+<tr><td>TB6612 使能</td><td>PB5</td><td>GPIO 推挽输出（初始化后拉高）</td></tr>
+<tr><td>MPU6050</td><td>PB6 / PB7</td><td>I²C1，400 kHz</td></tr>
+<tr><td>调试串口</td><td>PA9 / PA10</td><td>USART1，115200 8N1</td></tr>
+<tr><td>SWD 下载调试</td><td>PA13 / PA14</td><td>Serial Wire（<strong>务必选这个，释放 PB3/PB4</strong>）</td></tr>
+<tr><td>电池电压检测</td><td>PB0（建议）</td><td>ADC1_IN8，分压 1/11</td></tr>
+</table>
+
+<h2>2.4 本项目的实际状态（对照与整改清单）</h2>
+
+<p>我读了你工程的 <code>PHC.ioc</code> 和 <code>Core/</code> 下的源码，下面把“现状”和“本章要求”并排列出。<strong>在写任何控制代码之前，先完成这 6 项整改</strong>，否则后面所有现象都无法归因。</p>
+
+<table>
+<tr><th>项目</th><th>当前状态</th><th>应该改成</th><th>为什么必须改</th></tr>
+<tr><td>TIM1 PWM</td><td><strong><code>.ioc</code> 中完全没有 TIM1</strong>；<code>Core/</code> 里搜不到 <code>htim1</code>/<code>PWMA</code>/<code>STBY</code>，<code>stm32f1xx_it.c</code> 无 <code>TIM1_IRQHandler</code></td><td>按 2.3.2 新增 TIM1 CH1(PA8)+CH4(PA11)，ARR=7199</td><td>没有 PWM 就没有执行力，三环无从谈起</td></tr>
+<tr><td>TB6612 方向脚</td><td>未配置</td><td>PB1~PB5 推挽输出，STBY 单独控制</td><td>—</td></tr>
+<tr><td>TIM4 周期</td><td><code>Period=99</code> → <strong>10 ms</strong></td><td>先用 10 ms 调直立，稳定后改 <code>49</code>（5 ms）</td><td>与 README 的 5 ms 目标不一致，且改周期要同步改换算系数</td></tr>
+<tr><td>陀螺仪校准位置</td><td><code>encoder.c</code> 第 62 行：<code>MPU6050_CalibrateGyro()</code> 写在 <code>HAL_TIM_PeriodElapsedCallback</code> 里</td><td><strong>删掉</strong>，只保留 <code>main()</code> 上电时调用一次</td><td>该函数内部 <code>for(1000) { I²C读; HAL_Delay(1); }</code>，在 10 ms 中断里执行会阻塞约 1 秒，<strong>控制节拍直接瘫痪</strong>，且每次中断都重跑一遍</td></tr>
+<tr><td>编码器两套实现</td><td>TIM2/TIM3 硬件计数 + GPIO 外部中断状态机并存，且共用变量</td><td>删除第 65 行以后的外部中断部分</td><td>两套数据互相污染，且外部中断方案在高速时挤占 CPU（见 2.2）</td></tr>
+<tr><td><code>encoder.c</code> 语法</td><td>第 62 行后函数<strong>缺少闭合花括号</strong>，<code>trans_table</code> 等定义被嵌在函数体内；<code>MPU6050_CalibrateGyro()</code> 无声明即调用</td><td>补齐结构，<code>encoder.c</code> 顶部 <code>#include "mpu6050.h"</code></td><td><strong>当前工程编译不过</strong>；C89/C99 都要求先声明后使用</td></tr>
+</table>
+
+<blockquote>
+<p><strong><code>PERIOD_ELAPSED</code> 回调的扩展性提醒</strong>：一旦你按第 4 章把三个环放进 TIM4 回调，这个回调就会变成“总入口”。<strong>HAL 允许同一时刻只有一个 <code>HAL_TIM_PeriodElapsedCallback</code> 定义</strong>，所有定时器共用它，靠 <code>htim-&gt;Instance</code> 分支。你现在只有一个 TIM4 用回调，没问题；但如果后面加 TIM1 的更新中断，要记得在同一个函数里加 <code>if</code> 分支，不要重复定义。</p>
+</blockquote>
+
+<h2>2.5 自检问题</h2>
+
+<ol>
+<li>你把 TIM1 的 PWM 配置成 CH1(PA8) + CH2(PA9)，ARR=3599。上电后电机不转，串口打印正常、程序没有卡死、用示波器量 PA8 有波形但 PA9 没有。请给出至少两个可能原因，并说明如何用最小改动验证。（提示：想想 PA9 还兼任什么。）</li>
+<li>TIM4 的 PSC=7199、ARR=49，编码器 ICPR = 52。若某个控制周期读到的计数差是 18，请算出这一周期内的车速（m/s），并说明这个结果对应多少个计数/秒、量化误差大约是多少。</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>第 3 章 姿态数据的可信来源</h1>
+
+<h2>3.1 两个传感器，各自的缺陷</h2>
+
+<p>平衡车的姿态角（我们只需要绕车体横轴的<strong>俯仰角 θ</strong>）来自 MPU6050 的两组数据：<strong>加速度计</strong>（测重力方向）和<strong>陀螺仪</strong>（测角速度）。</p>
+
+<p>它们都不完美，而且<strong>缺陷恰好互补</strong>——这是互补滤波能成立的根本原因。</p>
+
+<h3>加速度计的缺陷：噪声大、且会被线性加速度污染</h3>
+
+<p><strong>原理</strong>：静止时，加速度计测到的是重力矢量 g 在三个轴上的投影。由投影就能反算倾角：</p>
+
+<pre class="code"><code>θ_acc = atan2(a_y, a_z)    // 或 atan2f 变体，取决于安装方向</code></pre>
+
+<p><strong>缺陷 1：噪声极大。</strong> 加速度计的原始数据在 1 LSB 级别上就跳，±2 g 量程下 16384 LSB/g，但实际噪声可能达到几十 LSB，对应 0.1~0.5° 的抖动。如果你只用 <code>θ_acc</code> 做反馈，D 项会被放大成剧烈抖动。</p>
+
+<p><strong>缺陷 2（更致命）：把车的加速度误当成倾角变化。</strong> 这是初学者最难理解的一点。车在加速时（比如速度环让车往前冲），加速度计测到的是 <strong>g + a</strong>（重力和惯性力的矢量和），它的方向偏离了纯重力方向。假设车以 0.5 m/s² 加速，重力在水平方向的分量 g·sinθ 与惯性力 a 量级相当：</p>
+
+<pre class="code"><code>a / g = 0.5 / 9.81 ≈ 0.051   → 等效角度误差 ≈ atan(0.051) ≈ 2.9°</code></pre>
+
+<p><strong>也就是说，车加速 0.5 m/s² 时，加速度计会“以为”车倾了约 3°。</strong> 而平衡车在追速度时经常产生这个量级的加速度。如果直接用 θ_acc 闭环，直立环会把这 3° 的假信号当真，产生一个<strong>正反馈式的错误力矩</strong>——车越加速，角度读数越偏，输出越大，越加速。这就是很多“只在原地能站、一推就跑掉”的车的问题根源。</p>
+
+<p><strong>缺陷 3：振动。</strong> 电机转动带来的振动会被加速度计大量采集，表现为高频毛刺。</p>
+
+<h3>陀螺仪的缺陷：漂移（低频误差）</h3>
+
+<p><strong>原理</strong>：陀螺仪直接测量角速度 ω（单位 °/s），积分得到角度：</p>
+
+<pre class="code"><code>θ_gyro(t) = θ_gyro(t−1) + ω × dt</code></pre>
+
+<p><strong>缺陷 1：零偏（bias）。</strong> 静止时陀螺仪的输出不是 0，而是一个小的常数偏置（MPU6050 典型值 ±20~60 °/s 满量程档下可达 0.1~1 °/s）。这个偏置会被<strong>积分成角度漂移</strong>：</p>
+
+<pre class="code"><code>每 1 °/s 的零偏 → 每秒累积 1° 的角度误差 → 1 分钟后 60°</code></pre>
+
+<p>这就是为什么<strong>必须做上电静止校准</strong>（把静止时的读数平均，作为 <code>gyro_bias</code> 减掉）。</p>
+
+<p><strong>缺陷 2：温漂与随机游走。</strong> 零偏随温度变化，长时间运行也会缓慢变化。校准只能消除“开机时”的零偏，无法消除“运行中”的漂移。</p>
+
+<p><strong>缺陷 3：采样周期误差直接变成角度误差。</strong> 因为要乘以 dt，如果定时器周期不准或者你用 <code>HAL_GetTick()</code> 的毫秒精度，积分误差会累积。</p>
+
+<h3>两者的缺陷互补——这张表是本章的核心</h3>
+
+<table>
+<tr><th></th><th>加速度计</th><th>陀螺仪</th></tr>
+<tr><td><strong>高频噪声</strong></td><td>大（振动、量化）</td><td>小（信号干净）</td></tr>
+<tr><td><strong>低频准确性</strong></td><td>好（长期对准重力，无累积误差）</td><td>差（零偏导致漂移，误差随时间线性增长）</td></tr>
+<tr><td>→</td><td><strong>适合定长期基准</strong></td><td><strong>适合做短期跟随</strong></td></tr>
+</table>
+
+<p><strong>互补滤波的本质</strong>：让陀螺仪负责“快速变化”的部分，让加速度计负责“缓慢校正”的部分。高频用陀螺，低频用加速度。</p>
+
+<h2>3.2 互补滤波的最小实现</h2>
+
+<h3>3.2.1 公式</h3>
+
+<pre class="code"><code>θ[k] = K × (θ[k−1] + ω × dt) + (1 − K) × θ_acc</code></pre>
+
+<p>三个部分：</p>
+
+<table>
+<tr><th>项</th><th>含义</th></tr>
+<tr><td><code>θ[k−1] + ω × dt</code></td><td>陀螺仪积分：上一拍的角度 + 这一拍的角速度积分。<strong>这是“预测”</strong></td></tr>
+<tr><td><code>θ_acc</code></td><td>加速度计算出的绝对角度。<strong>这是“测量”</strong></td></tr>
+<tr><td><code>K</code></td><td>权重系数（0 &lt; K &lt; 1）。K 越大越信任陀螺仪，越小越信任加速度计</td></tr>
+</table>
+
+<p><strong>为什么这个式子是对的？</strong> 从频域直觉看（不展开推导）：它相当于一个一阶低通滤波器作用在加速度计信号上、一个高通滤波器作用在陀螺仪信号上，两个滤波器的转折频率相同，在转折点处 |H_low| + |H_high| = 1，所以叫“互补”。</p>
+
+<h3>3.2.2 K 的物理含义与如何选</h3>
+
+<p><strong>用时间常数来表达更有工程意义</strong>：</p>
+
+<pre class="code"><code>K = τ / (τ + dt)</code></pre>
+
+<p>其中 τ 是“信任加速度计的时间尺度”。</p>
+
+<ul>
+<li><strong>τ 大</strong> → K 接近 1 → 几乎全信陀螺仪，加速度计只做极慢的修正 → 角度平滑但会缓慢漂移；</li>
+<li><strong>τ 小</strong> → K 接近 0 → 几乎全信加速度计 → 角度立刻响应，但抖动大且被加速度污染。</li>
+</ul>
+
+<p><strong>工程取值</strong>：</p>
+
+<table>
+<tr><th>K 取值</th><th>对应 τ（dt = 5 ms）</th><th>效果</th></tr>
+<tr><td>0.90</td><td>45 ms</td><td>抖动大，加速度计影响过强，<strong>不推荐</strong></td></tr>
+<tr><td><strong>0.98</strong></td><td><strong>245 ms</strong></td><td>推荐起点</td></tr>
+<tr><td>0.995</td><td>995 ms</td><td>平滑，但零偏未校准好时会明显漂移</td></tr>
+<tr><td>0.999</td><td>5 s</td><td>只适合零偏校准非常精确的场合</td></tr>
+</table>
+
+<p><strong>调大 K 的后果</strong>：角度更平滑，抑制振动效果好，但<strong>对加速度计的修正变慢</strong>——如果陀螺仪零偏没校准好，角度会明显漂移（表现为车缓慢地“以为”自己倾斜了，往一个方向持续修正）。调大 K 还会让系统对真实的角度变化响应变慢，<strong>直立环的相位滞后增加，D 项的稳定作用被削弱</strong>。</p>
+
+<p><strong>调小 K 的后果</strong>：角度跟随快，但抖动增大，且<strong>车加速时角度被“污染”（见 3.1 缺陷 2）</strong>，表现为“一给速度指令车就抖或前后点头”。调得过小（&lt; 0.9）时，加速度计的噪声经 D 项放大，你会听到电机高频啸叫。</p>
+
+<blockquote>
+<p><strong>判断 K 是否合适的实操方法</strong>：把车拿在手上，快速前后倾斜。如果角度读数<strong>明显滞后</strong>于手的动作（超过约 100 ms），K 太大了；如果把车静止放在桌上，角度读数在 ±0.3° 以上跳动，K 太小了。理想状态是：静止时抖动 &lt; ±0.2°，快速倾斜时跟随及时。</p>
+</blockquote>
+
+<h3>3.2.3 一个必须用"实际 dt"而不是"名义 dt"</h3>
+
+<p>代码里不要写死 <code>dt = 0.005f</code>，而应该用<strong>实测的周期</strong>：</p>
+
+<pre class="code"><code>float dt = (now_ms - last_ms) / 1000.0f;</code></pre>
+
+<p>原因：如果某次中断被抢占延迟了 3 ms，你用固定 dt 积分，角度就会少算 3 ms 的转动量，累积成误差。用实测 dt 后，即使周期抖动，积分仍然正确（只是采样不均匀）。</p>
+
+<p><strong>但实测 dt 要限幅</strong>，防止异常值（比如中断被卡了 500 ms）导致积分爆炸：</p>
+
+<pre class="code"><code>if (dt &lt; 0.0005f || dt &gt; 0.05f) return;   /* 丢弃异常周期 */</code></pre>
+
+<h3>3.2.4 一个容易被忽略的细节：加速度计的符号与轴映射</h3>
+
+<p><code>atan2</code> 的两个参数顺序决定了哪个轴是“俯仰”。<strong>这个必须根据你的实际安装方向验证</strong>：</p>
+
+<table>
+<tr><th>车体安装方式</th><th>俯仰角公式</th></tr>
+<tr><td>MPU6050 水平放置，X 轴指向车头前方，Y 轴指向左侧</td><td><code>θ = atan2(−a_x, a_z)</code>（前倾时 a_x 为负）</td></tr>
+<tr><td>Y 轴指向车头</td><td><code>θ = atan2(a_y, a_z)</code></td></tr>
+<tr><td>芯片旋转 180°</td><td>符号整体反转</td></tr>
+</table>
+
+<p><strong>不要抄别人的公式</strong>。用 3.4 节的验证流程，自己确认。</p>
+
+<h2>3.3 实现：可在定时中断中调用的互补滤波</h2>
+
+<p>下面是一个<strong>完整可用的实现</strong>，设计目标是能在 5 ms 中断里安全调用：<strong>它不做任何 I²C 通信，只处理已经缓存在内存里的原始数据</strong>。</p>
+
+<pre class="code"><code>/* ===================== attitude.h ===================== */
+#ifndef __ATTITUDE_H
+#define __ATTITUDE_H
+
+#include &lt;stdint.h&gt;
+
+typedef struct {
+    float angle_deg;    /* 融合后的俯仰角，正 = 车头方向前倾 */
+    float gyro_dps;     /* 校准后的俯仰轴角速度，°/s */
+    float k;            /* 互补滤波权重 0~1 */
+    float dt;           /* 本次使用的积分步长，s */
+    uint32_t last_ms;   /* 上次调用时刻 */
+    uint8_t  initialized;
+} Attitude_t;
+
+extern Attitude_t g_att;
+
+/* 在各控制节拍调用；acc_deg 为加速度计解算角，gyro_dps 为已减零偏的角速度 */
+float Attitude_Update(Attitude_t *att, float acc_deg, float gyro_dps,
+                      uint32_t now_ms);
+
+#endif</code></pre>
+
+<pre class="code"><code>/* ===================== attitude.c ===================== */
+#include &quot;attitude.h&quot;
+
+Attitude_t g_att = { .k = 0.98f, .initialized = 0 };
+
+/**
+ * @brief  互补滤波一步更新（可在 5 ms 定时中断中调用，不阻塞）
+ * @param  att      滤波器状态
+ * @param  acc_deg  加速度计算出的绝对角度（已做 atan2 解算，单位 °）
+ * @param  gyro_dps 已扣除零偏的俯仰轴角速度（单位 °/s）
+ * @param  now_ms   当前毫秒时间戳（用 HAL_GetTick() 或你自己的节拍计数）
+ * @retval 融合后的角度（°）
+ */
+float Attitude_Update(Attitude_t *att, float acc_deg, float gyro_dps,
+                      uint32_t now_ms)
+{
+    /* --- 1. 计算实际步长 --- */
+    if (!att-&gt;initialized) {
+        /* 上电第一拍：直接以加速度计角度初始化，避免从 0° 慢慢爬上来 */
+        att-&gt;angle_deg = acc_deg;
+        att-&gt;last_ms   = now_ms;
+        att-&gt;dt        = 0.0f;
+        att-&gt;initialized = 1;
+        att-&gt;gyro_dps  = gyro_dps;
+        return att-&gt;angle_deg;
+    }
+
+    float dt = (float)(now_ms - att-&gt;last_ms) / 1000.0f;
+    att-&gt;last_ms = now_ms;
+
+    /* --- 2. dt 合法性检查 --- */
+    /* 太长说明中断被卡住了（I2C 超时、任务切换等），这一拍作废；
+     * 太短说明时间戳没有推进（多次调用），同样作废。 */
+    if (dt &lt; 0.0005f || dt &gt; 0.050f) {
+        return att-&gt;angle_deg;   /* 保持上次结果，不积分、不更新 */
+    }
+    att-&gt;dt       = dt;
+    att-&gt;gyro_dps = gyro_dps;
+
+    /* --- 3. 陀螺积分预测 + 加速度计修正 --- */
+    float predicted = att-&gt;angle_deg + gyro_dps * dt;
+    float corrected = att-&gt;k * predicted + (1.0f - att-&gt;k) * acc_deg;
+
+    att-&gt;angle_deg = corrected;
+    return att-&gt;angle_deg;
+}</code></pre>
+
+<h3>3.3.1 三个必须理解的代码细节</h3>
+
+<p><strong>(1) 为什么第一拍要用 <code>acc_deg</code> 初始化，而不是从 0 开始？</strong> 如果从 0 开始，而车实际是倾斜 10° 放着的，需要 <code>ln(10/0.2)/dt</code> 秒才能收敛——以 τ=245 ms 算大约 1 秒。这 1 秒里直立环的输出是错的，车会直接倒。<strong>上电初始化时直接取加速度计角度</strong>是最简单可靠的做法。</p>
+
+<p><strong>(2) 为什么 dt 异常时"保持上次结果"而不是"用 5 ms 硬算"？</strong> 因为如果中断被卡了 200 ms，你既不能用真实的 200 ms 积分（角度会跳变），也不能假装是 5 ms（角度会失真）。最安全的做法是<strong>冻结这一拍</strong>，让下一拍恢复正常。连续多次冻结会表现为角度停滞，这时你应该去查为什么中断被卡（见第 6 章）。</p>
+
+<p><strong>(3) <code>att-&gt;k</code> 为什么用 <code>float</code> 而不是 <code>#define</code>？</strong> 因为整定阶段你需要通过串口指令在线修改 K（不用每次重新编译烧录）。整定的效率 90% 来自<strong>能否在线改参数</strong>，这一点第 5 章会反复强调。</p>
+
+<h2>3.4 角度符号验证：这是全书最重要的一节</h2>
+
+<p><strong>为什么重要？</strong> 因为在符号体系混乱的情况下，你永远调不通——你会看到“加大 Kp 车倒得更快”，然后误以为是“极性反了”，再取反，结果变成“朝另一个方向倒得更快”。<strong>符号混乱的现象和参数不对的现象长得一模一样。</strong></p>
+
+<p>所以，在写任何 PID 之前，<strong>必须先把下面这条链路的符号逐环测通</strong>。</p>
+
+<h3>3.4.1 符号链：三个必须一致的环节</h3>
+
+<pre class="code"><code> ① 车体前倾                 ② 融合角度                   ③ 直立环输出               ④ PWM 与方向
+ ─────────────          ──────────────────          ──────────────────          ──────────────────
+ 车头向下压 θ&gt;0    →    g_att.angle_deg &gt; 0   →   uθ = -Kp·θ &lt; 0        →   两个轮子朝 θ 增大的
+ （物理方向，唯一）        （软件符号）              （软件符号）              方向驱动（把车拉回来）</code></pre>
+
+<p>矛盾点在于 <strong>④</strong>：PWM 为正，轮子到底往前还是往后，取决于 <strong>TB6612 的接线 + 编码器接线的组合</strong>，而不是代码。所以你必须在软件里定义清楚：</p>
+
+<blockquote>
+<p><strong>本书约定</strong>：<code>SetPWM(ch, +)</code> 表示该轮按“使车体向后运动”的方向驱动（也就是把前倾的车体往回拉的方向）。<strong>这个方向必须靠实测确认，不能靠猜。</strong></p>
+</blockquote>
+
+<h3>3.4.2 四步验证流程（每步只看一个量，不要跳步）</h3>
+
+<p><strong>第 1 步：验证角度符号（脱机，不上电驱动）</strong></p>
+
+<ol>
+<li>车放平，串口输出 <code>g_att.angle_deg</code>，应接近某个固定值（机械零点，可能不是 0）；</li>
+<li><strong>用手把车头向下压约 10°</strong>（保持住），观察串口输出应该<strong>变大</strong>（比静止时更正值更大）；</li>
+<li>松手，让它回到水平，读数应该回到原来的值。</li>
+</ol>
+
+<p><strong>这一步如果不对</strong>，只有两种可能：① <code>atan2</code> 的参数轴或符号选错了；② 陀螺仪的那个轴选错了（俯仰可能是 X 也可能是 Y，取决于安装）。<strong>在改这里之前不要往下走。</strong></p>
+
+<blockquote>
+<p>如果你发现自己车头前倾时读数是<strong>变小</strong>的，不要急着在代码里加负号——<strong>先确认你的“前倾”定义和别人一致</strong>。有的车把“后倾”定义为正。只要整个系统自洽，符号方向本身无所谓；但<strong>必须在第 1 步就固定下来，后面所有环节以它为准</strong>。</p>
+</blockquote>
+
+<p><strong>第 2 步：验证直立环输出的符号（数学，可打印验证）</strong></p>
+
+<p>保持 Kp 不变，手工构造：</p>
+
+<pre class="code"><code>if (theta &gt; 5.0f)  { /* 应该看到 uθ 为负 */ }</code></pre>
+
+<p>串口同时打印 <code>theta</code> 和 <code>uθ</code>。确认 <code>theta &gt; 0</code> 时 <code>uθ &lt; 0</code>。</p>
+
+<p><strong>这一步如果不对</strong>，是代码里 <code>uθ = -(Kp*θ)</code> 的符号写反了——但<strong>更常见的是你觉得“不对”而其实是你在第 3 步才发现问题</strong>。所以第 3 步是决定性的。</p>
+
+<p><strong>第 3 步：验证 PWM 方向的物理意义（上电，车轮悬空）</strong></p>
+
+<p>这是唯一必须动电机的一步。<strong>把车架起来，让轮子悬空</strong>，然后：</p>
+
+<ol>
+<li>手动把车头向下压 10°（车仍架着，只有角度变）；</li>
+<li>观察两个轮子的转向；</li>
+<li><strong>正确的方向是：轮子朝“车要往后走”的方向转</strong>（轮子底部向车前方向移动 = 轮子把车体往后推）。</li>
+</ol>
+
+<p><strong>这一步如果错了，就说明“TB6612 接线 + 轮子安装方向”与软件约定相反。</strong> 修正方法（任选其一，推荐 A）：</p>
+
+<ul>
+<li><strong>A（推荐，改软件）</strong>：在 <code>SetPWM()</code> 函数内部统一翻转——这样只改一处，编码器方向也跟着一起翻，符号链保持自洽；</li>
+<li><strong>B（改硬件）</strong>：把电机两根线对调。但这会让你需要重新检查编码器方向（第 4 步）。</li>
+</ul>
+
+<blockquote>
+<p><strong>不要用“把编码器 COUNT 取反”来修第 3 步</strong>。编码器方向和 PWM 方向是两个独立的量，翻一个不会自动翻另一个。见第 4 步。</p>
+</blockquote>
+
+<p><strong>第 4 步：验证编码器方向与 PWM 方向一致（这是速度环极性的前提）</strong></p>
+
+<ol>
+<li>车仍架起，给一个明确的“前进”PWM（比如左右都 <code>SetPWM(+2000)</code>）；</li>
+<li>观察串口打印的 <code>v</code>（编码器换算的车速）；</li>
+<li><strong>正确时 <code>v</code> 应该为正。</strong> 如果 <code>v</code> 为负，说明编码器计数方向与“前进”相反。</li>
+</ol>
+
+<p><strong>修正</strong>：把该轮的 <code>delta</code> 取反（推荐在读取处取反，而不是改接线，便于日后排查）：</p>
+
+<pre class="code"><code>enc_left_delta  = -(int16_t)(cnt_now_L - cnt_last_L);   /* 若实测方向相反 */</code></pre>
+
+<p><strong>为什么第 4 步必须在第 3 步之后做？</strong> 因为第 3 步（PWM 方向）定义了“什么算前进”，第 4 步才能定义“计数增加是否等于前进”。<strong>顺序错了就要重做。</strong></p>
+
+<h3>3.4.3 符号检查表（打印出来贴在工位上）</h3>
+
+<table>
+<tr><th>检查项</th><th>正确的表现</th><th>出错的后果</th></tr>
+<tr><td>角度符号</td><td>车头下压 → 角度变大</td><td>Kp 越大倒得越快</td></tr>
+<tr><td>直立环输出</td><td>θ&gt;0 → uθ&lt;0</td><td>同上</td></tr>
+<tr><td>PWM 物理方向</td><td>尾压车头 → 轮子往“后退”转</td><td>同上</td></tr>
+<tr><td>编码器方向</td><td>前进 PWM → 速度读数为正</td><td>速度环极性反，车越修正越快</td></tr>
+<tr><td>转向环差分</td><td>右转指令 → 左轮快于右轮</td><td>反打方向，车会自旋</td></tr>
+<tr><td>左右轮映射</td><td><code>SetPWM(L)</code> 驱动的是物理左轮</td><td>差速变成同速，无法转向</td></tr>
+</table>
+
+<h2>3.5 本项目的实际状态（<code>mpu6050.c</code> 审查）</h2>
+
+<p>你的 <code>Core/Src/mpu6050.c</code> 已经有一个互补滤波，方向是对的，但<strong>有 3 处会导致角度不可信或编译失败的硬错误</strong>。这三处必须在第 4 章之前修好，否则你会把“传感器错了”误当成“PID 调不通”。</p>
+
+<h3>问题 1：陀螺仪量程与换算系数不匹配（<strong>这会让角度变化率翻倍</strong>）</h3>
+
+<pre class="code"><code>/* 初始化时（第 50~53 行）：量程写成 0x00 = ±250 °/s → 131 LSB/(°/s) */
+data = 0x00;
+HAL_I2C_Mem_Write(..., GYRO_CONFIG_REG, ..., &amp;data, 1, ...);
+
+/* 但读取时（第 76~82 行）用的是 131 归一化…… */
+MyData.Gyro_X = (int16_t)(...) / 131.0f;      /* 已经是 °/s，正确 */
+
+/* ……然后第 81 行又用 65.5 把 °/s 当成 LSB 再除一次！ */
+float gx_dps = (MyData.Gyro_X - gyro_bias[0]) / 65.5f;</code></pre>
+
+<p><code>MyData.Gyro_X</code> 已经是 °/s，再除以 65.5 相当于<strong>把角速度缩小了 65.5 倍</strong>（不是放大）。同时 <code>gyro_bias</code> 是在 <code>MPU6050_CalibrateGyro</code> 里用 <code>/131.0f</code> 算出来的 °/s 值，单位是对的。所以真实问题是：</p>
+
+<blockquote>
+<p><strong><code>gx_dps</code> 被错误地缩小了 65.5 倍</strong>，导致陀螺仪积分项几乎为 0，互补滤波退化成纯加速度计滤波——<strong>角度抖动大，且一加速就失真</strong>（正是 3.1 节缺陷 2）。你会看到“车能站但一推就倒”。</p>
+</blockquote>
+
+<p><strong>修法</strong>：删掉 <code>/ 65.5f</code>，直接用 °/s：</p>
+
+<pre class="code"><code>float gx_dps = MyData.Gyro_X - gyro_bias[0];   /* 两者都是 °/s */</code></pre>
+
+<p>（若你把量程改成 ±500 °/s，则 <code>GYRO_CONFIG=0x08</code>，且两处换算系数统一改为 65.5。<strong>关键是量程配置和换算系数必须一对一配套</strong>。）</p>
+
+<h3>问题 2：<code>return;</code> 出现在返回 <code>HAL_StatusTypeDef</code> 的函数里</h3>
+
+<pre class="code"><code>HAL_StatusTypeDef MPU6050_ReadData(void)
+{
+    ...
+    if (dt &lt;= 0 || dt &gt; 0.1f) return;   /* ← 错：非 void 函数裸 return */
+}</code></pre>
+
+<p>编译报错或行为未定义。改成 <code>return HAL_OK;</code>（保持上次角度不变，语义上等同于“这一拍跳过”）。</p>
+
+<h3>问题 3：<code>MPU6050_CalibrateGyro()</code> 的阻塞启动</h3>
+
+<pre class="code"><code>for (int i = 0; i &lt; 1000; i++) {
+    HAL_I2C_Mem_Read(...);
+    HAL_Delay(1);        /* 每次 1 ms × 1000 次 = 至少 1 秒 */
+}</code></pre>
+
+<p>放在 <code>main()</code> 里上电执行一次是可以的（开机 1 秒不算大问题），但：</p>
+
+<ul>
+<li><strong>它现在被放在 TIM4 中断里（<code>encoder.c</code> 第 62 行）</strong>，见 2.4 节，必须删除；</li>
+<li>1000 次采样可以用更短的延时（<code>HAL_Delay(1)</code> 不是必须，I²C 读取本身就有耗时），建议改成 200 次 × <code>HAL_Delay(1)</code>，约 200 ms，足够压掉随机噪声。</li>
+</ul>
+
+<h3>问题 4：<code>MPU6050_CalibrateGyro</code> 缺少函数原型就定义在使用之后</h3>
+
+<p><code>encoder.c</code> 调用了它，但没有 <code>#include "mpu6050.h"</code>（<code>encoder.h</code> 也没包含）。这在 C99 下是错误（隐式声明），C89 下是警告。补：</p>
+
+<pre class="code"><code>#include &quot;mpu6050.h&quot;</code></pre>
+
+<h3>问题 5（设计层面，非错误）：I²C 读取的位置</h3>
+
+<p>你的 <code>MPU6050_ReadData()</code> 是<strong>阻塞式</strong> <code>HAL_I2C_Mem_Read</code>，目前放在主循环里每 100 ms 调一次（<code>main.c</code> 第 152~158 行）。这个节奏对 OLED 显示够了，但对控制<strong>太慢</strong>。</p>
+
+<p>控制方案应该是：</p>
+
+<ul>
+<li><strong>姿态数据的主循环采集</strong>：在 <code>while(1)</code> 里以尽可能快的节奏调用 <code>MPU6050_ReadData()</code>（去掉 <code>HAL_Delay(100)</code>，OLED 打印改为每 100 ms 一次），把结果写进全局变量；</li>
+<li><strong>控制中断</strong>：只做 <code>Attitude_Update()</code> 和三个环的计算，<strong>不碰 I²C</strong>。</li>
+</ul>
+
+<p>这样即使 I²C 偶发慢一拍，控制节拍也不会变形——这是第 2.3.5 节那个“绝不能在控制中断里做阻塞 I/O”原则的具体落地。</p>
+
+<h2>3.6 自检问题</h2>
+
+<ol>
+<li>某人把互补滤波的 K 从 0.98 调到 0.999。请预测两个现象：① 车静止时角度读数的行为；② 车在速度环驱动下加速到 1 m/s 过程中的行为。并解释为什么这两个现象方向相反。</li>
+<li>你把 <code>mpu6050.c</code> 第 81 行的 <code>/65.5f</code> 删除了（改成直接使用 °/s）。请说明这一改动会让静态时的角度读数发生什么变化、动态时又有什么变化。如果改完之后发现“静止更稳了一点点，但一加速就抖”，问题在哪一节所述的现象里？</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>第 4 章 三个环的代码骨架</h1>
+
+<h2>4.1 统一的 PID 结构体</h2>
+
+<p>三个环共享同一个结构体定义，靠字段的"是否使用"来区分 PD / PI。这样做的好处是：<strong>参数可以统一在线修改、统一打印、统一限幅</strong>。</p>
+
+<pre class="code"><code>/* ===================== pid.h ===================== */
+#ifndef __PID_H
+#define __PID_H
+
+#include &lt;stdint.h&gt;
+
+typedef struct {
+    /* ---- 可在线整定的参数 ---- */
+    float kp;
+    float ki;
+    float kd;
+
+    /* ---- 内部状态（由 Reset 清零） ---- */
+    float integral;        /* 积分累加器 */
+    float prev_error;      /* 上一拍误差，用于 D 项 */
+    float prev_measure;    /* 上一拍测量值，见 4.2.2 的&quot;测量微分&quot; */
+    float output;          /* 上一次计算结果，便于观察 */
+
+    /* ---- 限幅保护 ---- */
+    float integral_max;    /* 积分限幅（绝对值），防止积分饱和 */
+    float output_max;      /* 输出限幅（绝对值） */
+
+    uint8_t use_measure_deriv;  /* 1: D 项作用于 -测量值变化；0: 作用于误差变化 */
+} PID_t;
+
+/* 只复位内部状态，不动参数 */
+void PID_Reset(PID_t *p);
+
+/* 通用位置式 PID（含积分限幅与输出限幅） */
+float PID_Calc(PID_t *p, float target, float measure, float dt);
+
+#endif</code></pre>
+
+<pre class="code"><code>/* ===================== pid.c ===================== */
+#include &quot;pid.h&quot;
+#include &lt;math.h&gt;
+
+void PID_Reset(PID_t *p)
+{
+    p-&gt;integral    = 0.0f;
+    p-&gt;prev_error  = 0.0f;
+    p-&gt;prev_measure= 0.0f;
+    p-&gt;output      = 0.0f;
+}
+
+/**
+ * @brief 位置式 PID
+ * @param target  目标值
+ * @param measure 测量值
+ * @param dt      步长（秒）
+ *
+ * 输出 = Kp·e + Ki·∫e + Kd·de/dt
+ * 其中 e = target - measure
+ */
+float PID_Calc(PID_t *p, float target, float measure, float dt)
+{
+    if (dt &lt;= 0.0f) {
+        return p-&gt;output;       /* 非法步长，保持上次输出 */
+    }
+
+    float error = target - measure;
+
+    /* ---------- P 项 ---------- */
+    float p_term = p-&gt;kp * error;
+
+    /* ---------- I 项：先积分，再限幅 ---------- */
+    p-&gt;integral += p-&gt;ki * error * dt;
+    if (p-&gt;integral &gt;  p-&gt;integral_max) p-&gt;integral =  p-&gt;integral_max;
+    if (p-&gt;integral &lt; -p-&gt;integral_max) p-&gt;integral = -p-&gt;integral_max;
+
+    /* ---------- D 项 ---------- */
+    float d_term;
+    if (p-&gt;use_measure_deriv) {
+        /* 测量微分：目标不变时等于 -Kd·dy/dt，避免目标突变时的微分冲击 */
+        d_term = -p-&gt;kd * (measure - p-&gt;prev_measure) / dt;
+        p-&gt;prev_measure = measure;
+    } else {
+        d_term = p-&gt;kd * (error - p-&gt;prev_error) / dt;
+        p-&gt;prev_error = error;
+    }
+
+    /* ---------- 合成与输出限幅 ---------- */
+    float out = p_term + p-&gt;integral + d_term;
+    if (out &gt;  p-&gt;output_max) out =  p-&gt;output_max;
+    if (out &lt; -p-&gt;output_max) out = -p-&gt;output_max;
+
+    p-&gt;output = out;
+    return out;
+}</code></pre>
+
+<h3>4.1.1 每一项的物理意义</h3>
+
+<table>
+<tr><th>项</th><th>物理意义</th><th>在平衡车上的作用</th></tr>
+<tr><td><strong>P</strong></td><td>"偏得越多，出力越大" —— 相当于一根<strong>弹簧</strong></td><td>把车往垂直位置拉，但<strong>只能做到"差不多"</strong>，有稳态误差</td></tr>
+<tr><td><strong>I</strong></td><td>"偏得越久，出力越大" —— 相当于<strong>弹簧连着一个缓慢收缩的底座</strong></td><td>消除稳态误差。速度环里就是它让车最终停下来</td></tr>
+<tr><td><strong>D</strong></td><td>"偏得越快，刹得越狠" —— 相当于<strong>阻尼器</strong></td><td>抑制振荡，让车"稳稳靠进去"而不是"晃进来"</td></tr>
+</table>
+
+<h3>4.1.2 两个重要细节</h3>
+
+<p><strong>(1) 积分限幅为什么必要？</strong> 如果积分项不限制，当误差持续存在（比如车被按住了）时，积分会一直累加。等你松手时，积分已经涨到一个巨大值，输出会饱和到最大，<strong>车会猛地冲出去，并且要很久才能把积分"吐"回来</strong>。这叫<strong>积分饱和（integral windup）</strong>，是速度环最常见的翻车点（第 6 章详述）。</p>
+
+<p><code>integral_max</code> 应该取多大的经验值？<strong>取 <code>output_max</code> 的 30%~70%</strong>。因为积分项最终要贡献输出的一部分，如果它本身就等于输出上限，那么 P 项就完全没有空间了。</p>
+
+<p><strong>(2) <code>use_measure_deriv</code> 标志为什么需要？</strong> 在直立环里，"目标角"通常是常数（机械零点），目标是突变的可能性很小，用误差微分或测量微分差别不大。但在<strong>速度环</strong>里，目标速度会被遥控指令改变，如果 D 项是对误差做微分，一次目标突变会产生一个巨大的微分尖峰（叫"微分冲击"）。速度环本身不用 D，所以这个标志在直立环里用 <code>0</code>（误差微分，响应更直接）即可。</p>
+
+<h2>4.2 直立环（PD）：输出 uθ</h2>
+
+<h3>4.2.1 输入与输出</h3>
+
+<table>
+<tr><th></th><th>内容</th></tr>
+<tr><td><strong>输入 A</strong></td><td><code>g_att.angle_deg</code> —— 融合角度 θ（第 3 章），单位 °</td></tr>
+<tr><td><strong>输入 B</strong>（可选）</td><td><code>g_att.gyro_dps</code> —— 校准后的俯仰角速度 ω，单位 °/s</td></tr>
+<tr><td><strong>输出</strong></td><td><code>uθ</code> —— <strong>PWM 计数</strong>（范围 ±<code>PWM_MAX</code>），正的物理含义见 3.4.1 约定</td></tr>
+</table>
+
+<h3>4.2.2 两种 D 项实现，选哪种？</h3>
+
+<p><strong>方式 A：误差微分（教科书式）</strong></p>
+
+<pre class="code"><code>D = Kd · (e[k] − e[k−1]) / dt</code></pre>
+
+<p>其中 <code>e = θ_target − θ</code>。</p>
+
+<p><strong>方式 B：测量微分</strong></p>
+
+<pre class="code"><code>D = −Kd · (θ[k] − θ[k−1]) / dt</code></pre>
+
+<p><strong>区别与选择</strong>：</p>
+
+<ul>
+<li>当目标不变时，两者<strong>完全等价</strong>（差一个常数的符号，可等效进 Kd）；</li>
+<li>方式 B 有一个好处：<strong>它直接用陀螺仪的数据</strong>。MPU6050 的陀螺仪本身就是角速度传感器，它的读数<strong>比"对角度做差分"干净得多</strong>。</li>
+</ul>
+
+<blockquote>
+<p><strong>工程建议（本项目的做法）</strong>：直立环的 D 项<strong>直接用陀螺仪读数</strong>，而不是对融合角度做差分：</p>
+<p>```c</p>
+<p>u_theta = Kp · (0 − θ) + Kd · (0 − ω)</p>
+<p>```</p>
+<p>理由：融合角 θ 里含有加速度计的噪声，差分一次会把噪声放大（频率越高放大越多）。而陀螺仪 ω 是经过校准的物理量，噪声只经过一次乘法，信噪比高得多。这也是为什么"直立环 Kd 能压住振荡"在实际工程里常常成立——因为 Kd 乘的是 ω 而不是 dθ/dt。</p>
+</blockquote>
+
+<h3>4.2.3 代码</h3>
+
+<pre class="code"><code>/* ===================== balance.h ===================== */
+#define PWM_MAX          7200     /* 与 TIM1 的 ARR+1 一致 */
+#define ANGLE_TRIM_DEG   0.0f     /* 机械中值：车真正站直时角度读数 */
+
+typedef struct {
+    PID_t  upright;     /* PD */
+    PID_t  speed;       /* PI */
+    PID_t  turn;        /* PD */
+    float  theta_ref;   /* 直立环目标 = 机械中值 + 速度环修正 */
+    float  u_theta;     /* 直立环输出（PWM 计数） */
+    float  v_filtered;  /* 低通后的车速 m/s */
+} Balance_t;
+
+extern Balance_t g_bal;</code></pre>
+
+<pre class="code"><code>/* ===================== balance.c（直立环部分） ===================== */
+#define DEG_TO_PWM_GAIN   11.0f    /* °→PWM 的换算，原因见下方 */
+
+/**
+ * @brief 直立环 PD
+ * @param theta_deg  融合角度（°），来自 Attitude_Update()
+ * @param gyro_dps   俯仰角速度（°/s），来自陀螺仪
+ * @param theta_ref  目标倾角（°），= ANGLE_TRIM_DEG + Δθ*
+ * @retval uθ（PWM 计数，±PWM_MAX）
+ */
+float Balance_Upright(float theta_deg, float gyro_dps, float theta_ref)
+{
+    float e  = theta_ref - theta_deg;         /* 角度误差，° */
+
+    /* P：按约定方向出力。e&gt;0 表示&quot;车比目标更后倾&quot;，需要往前追 */
+    float p = g_bal.upright.kp * DEG_TO_PWM_GAIN * e;
+
+    /* D：直接用角速度，见 4.2.2 */
+    float d = -g_bal.upright.kd * DEG_TO_PWM_GAIN * gyro_dps;
+
+    float u = p + d;
+
+    /* 输出限幅：留 5% 余量给转向环，见第 1 章 1.4 节 */
+    const float UMAX = PWM_MAX * 0.95f;
+    if (u &gt;  UMAX) u =  UMAX;
+    if (u &lt; -UMAX) u = -UMAX;
+
+    g_bal.u_theta = u;
+    return u;
+}</code></pre>
+
+<blockquote>
+<p><strong><code>DEG_TO_PWM_GAIN</code> 是什么？</strong></p>
+<p>它是一个<strong>量纲换算常数</strong>，把"度"换算成"PWM 计数"。之所以单独提出来，是因为：① 让 <code>kp</code> 保持"每度多少 PWM"的直观含义；② 当你能量的 PWM 上限变化时（改 ARR），只改这一个常数而不用重调 kp。</p>
+<p><strong>怎么定？</strong> 用一句话：<strong>Kp 应该让 1° 的误差产生一个"明显但不失控"的出力。</strong> 以 ARR = 7199 为例：</p>
+</blockquote>
+
+<table>
+<tr><th>1° 误差产生的占空比</th><th>对应 Kp×GAIN</th><th>现象</th></tr>
+<tr><td>4.2%</td><td>300</td><td>太软，站不住</td></tr>
+<tr><td>8.3%</td><td>600</td><td>勉强能站，容易倒</td></tr>
+<tr><td><strong>12.5%</strong></td><td><strong>900</strong></td><td><strong>推荐起点</strong></td></tr>
+<tr><td>16.7%</td><td>1200</td><td>偏硬，需要更多 Kd</td></tr>
+<tr><td>20.8%</td><td>1500</td><td>很硬，几乎必然啸叫</td></tr>
+</table>
+
+<blockquote>
+<p><strong>为什么不能直接说"Kp 取 900"？</strong> 因为你的电机、电池电压、车重、重心高度都不同。同样 12% 占空比，在 12 V 供电、减速比 1:20 的电机上产生的加速度，可能和另一个人的方案差一倍。<strong>所以本书给的是"从占空比反推"的方法，不是一组数字。</strong></p>
+</blockquote>
+
+<p><strong>起点 Kd 怎么给？</strong> 先设 <code>Kd = 0</code>，把 Kp 调到"能站但抖"（见第 5 章），然后<strong>从 0 开始增大 Kd</strong>。Kd 的量纲是"每 °/s 产生多少 PWM"。以 <code>Kp×GAIN = 900</code> 为例，Kd 的合理范围通常是 <code>Kp×GAIN</code> 的 <strong>1~5 倍</strong>（这个比例没有理论依据，是经验范围，取决于你的车重和电机响应）。</p>
+
+<h2>4.3 速度环（PI + 一阶低通 + 积分限幅）：输出 Δθ*</h2>
+
+<h3>4.3.1 输入与输出</h3>
+
+<table>
+<tr><th></th><th>内容</th></tr>
+<tr><td><strong>输入 A</strong></td><td><code>v</code> —— 车速（m/s），由两轮编码器的<strong>平均值</strong>换算</td></tr>
+<tr><td><strong>输入 B</strong></td><td><code>v_target</code> —— 目标速度（m/s），0 表示"停在原地"</td></tr>
+<tr><td><strong>输出</strong></td><td><code>Δθ*</code> —— <strong>倾角修正量（°）</strong>，叠加到 <code>ANGLE_TRIM_DEG</code> 上作为直立环目标</td></tr>
+</table>
+
+<h3>4.3.2 只给输入一阶低通，为什么？</h3>
+
+<p>速度的原始测量有两个问题：① <strong>量化噪声</strong>（5 ms 窗口内的计数差只有几十个，±1 个计数就是 ±3% 误差）；② <strong>机械抖动</strong>（地面不平、车轮椭圆会让速度瞬时跳变）。</p>
+
+<p>如果把原始速度送进 PI，<strong>P 项会把这个噪声直接放大到输出</strong>，而输出是"修正倾角"，倾角一动，车就开始前后点。<strong>一阶低通就是用来把 P 项面前的噪声压掉的。</strong></p>
+
+<p><strong>为什么不用二阶滤波？</strong> 因为速度环本身就是外环，它必须比直立环慢。再加二阶滤波会让相位滞后过大，速度环的稳定性变差。<strong>一阶就够了。</strong></p>
+
+<pre class="code"><code>/* ===================== 一阶低通 ===================== */
+/**
+ * @brief 一阶 IIR 低通
+ * @param y_prev  上次输出
+ * @param x       本次输入
+ * @param alpha   系数 (0,1)；alpha 越大越跟随，越小越平滑
+ *
+ * alpha 由时间常数决定： alpha = 1 - exp(-2π·fc·dt)
+ *   fc = 截止频率(Hz)，dt = 采样周期(s)
+ */
+static inline float LPF_Update(float y_prev, float x, float alpha)
+{
+    return y_prev + alpha * (x - y_prev);
+}</code></pre>
+
+<p><strong>截止频率怎么选？</strong> 速度环的响应应该在<strong>几百毫秒</strong>尺度（约 0.5~2 Hz），所以截止频率取 <strong>1~2 Hz</strong>：</p>
+
+<pre class="code"><code>dt = 0.005 s, fc = 1 Hz  →  alpha = 1 - exp(-2π × 1 × 0.005) ≈ 0.031
+dt = 0.010 s, fc = 1 Hz  →  alpha ≈ 0.061</code></pre>
+
+<p>对应的时间常数 τ = 0.5/fc ≈ 0.16 s（对 fc=1Hz）。<strong>这个 τ 要明显大于直立环的特征时间（100 ms），才能保证内外环的时间尺度拉开。</strong></p>
+
+<blockquote>
+<p><strong>注意</strong>：alpha 与 dt 绑定。如果你把 TIM4 从 10 ms 改成 5 ms，<strong>alpha 必须重新算</strong>，否则滤波的等效截止频率会翻倍（平滑变差）。</p>
+</blockquote>
+
+<h3>4.3.3 代码</h3>
+
+<pre class="code"><code>/* ===================== balance.c（速度环部分） ===================== */
+#define LPF_ALPHA_SPEED     0.061f   /* dt=10ms, fc≈1Hz；改周期要重算！ */
+#define SPEED_ERR_TO_DEG    0.30f    /* 1 m/s 的速度误差 → 0.30 ° 倾角修正 */
+#define SPEED_INTEG_MAX     0.10f    /* 积分项最多贡献 0.10 m/s 的等效修正 */
+#define SPEED_OUT_MAX_DEG   6.0f     /* 倾角修正的绝对上限（°） */
+
+static float s_v_lpf = 0.0f;
+
+/**
+ * @brief 速度环 PI
+ * @param v_raw       编码器换算出的原始车速（m/s），正值=向前
+ * @param v_target    目标车速（m/s）
+ * @param dt          步长（s）
+ * @retval Δθ*（°），正值表示&quot;把期望平衡角往前推&quot;，促使车向前加速
+ */
+float Balance_Speed(float v_raw, float v_target, float dt)
+{
+    /* 1) 一阶低通，压掉量化噪声 */
+    s_v_lpf = LPF_Update(s_v_lpf, v_raw, LPF_ALPHA_SPEED);
+    g_bal.v_filtered = s_v_lpf;
+
+    /* 2) 误差：目标 - 实测。正向误差 → 需要向前加速 → 前倾 → Δθ* 为正 */
+    float e = v_target - s_v_lpf;
+
+    /* 3) P 项：直接映射成倾角修正 */
+    float p = g_bal.speed.kp * SPEED_ERR_TO_DEG * e;
+
+    /* 4) I 项：带限幅（防积分饱和） */
+    float i = g_bal.speed.integral + g_bal.speed.ki * SPEED_ERR_TO_DEG * e * dt;
+    if (i &gt;  SPEED_INTEG_MAX) i =  SPEED_INTEG_MAX;
+    if (i &lt; -SPEED_INTEG_MAX) i = -SPEED_INTEG_MAX;
+    g_bal.speed.integral = i;
+
+    /* 5) 合成 + 输出限幅 */
+    float out = p + i;
+    if (out &gt;  SPEED_OUT_MAX_DEG) out =  SPEED_OUT_MAX_DEG;
+    if (out &lt; -SPEED_OUT_MAX_DEG) out = -SPEED_OUT_MAX_DEG;
+
+    return out;
+}</code></pre>
+
+<h3>4.3.4 三个必须看懂的细节</h3>
+
+<p><strong>(1) 为什么积分限幅用 <code>SPEED_INTEG_MAX</code> 而不是直接用输出限幅？</strong> 因为积分项和 P 项是相加的。如果积分能独自吃满输出上限，那么 P 项就永远是"多余"的。把积分限在 <code>output_max</code> 的 1/3 左右，可以保证：<strong>在稳态时积分承担主要出力（消除稳态误差），在动态时 P 项仍有余量（快速响应）。</strong></p>
+
+<p><strong>(2) 为什么速度环的输入用两轮平均？</strong></p>
+
+<pre class="code"><code>float v = (v_left + v_right) * 0.5f;</code></pre>
+
+<p>因为速度环和转向环是解耦的（第 1 章 1.4 节），转向带来的左右速度差<strong>不应该</strong>被速度环感知，否则你右转时速度环会以为"车在加速"而误修正。<strong>平均值恰好消掉了差分分量，只留下平移分量。</strong></p>
+
+<p><strong>(3) 为什么不允许速度环用 D 项？</strong> 速度环的输出要经过直立环才能影响车速，这个通路本身就是两阶的（带两个积分器：电机把 PWM 变成速度有惯性，直立环把倾角变成加速度）。再加一个 D 项会让速度环变得<strong>过于"敏感"于速度的变化率</strong>，而速度的变化率（加速度）恰恰是被加速度计污染最大的量。<strong>给速度环加 D，你得到的一定是高频抖动。</strong></p>
+
+<h2>4.4 转向环（PD）：输出 uψ</h2>
+
+<h3>4.4.1 输入与输出</h3>
+
+<table>
+<tr><th></th><th>内容</th></tr>
+<tr><td><strong>输入 A</strong></td><td><code>yaw_cmd</code> —— 遥控转向量（无量纲，−1.0 ~ +1.0，或直接是 °/s 的角速度指令）</td></tr>
+<tr><td><strong>输入 B</strong>（可选反馈）</td><td>陀螺仪 z 轴角速度 ω_z —— 用于闭环</td></tr>
+<tr><td><strong>输出</strong></td><td><code>uψ</code> —— <strong>PWM 计数</strong>（范围 ±<code>TURN_MAX</code>），正的物理含义 = 右转</td></tr>
+</table>
+
+<h3>4.4.2 开环 P 还是闭环 PD？</h3>
+
+<p>取决于你有没有可靠的偏航角反馈。</p>
+
+<ul>
+<li><strong>方案 A（开环 P）</strong>：<code>uψ = Kp_turn × yaw_cmd</code>。简单，遥控打多少转多少（但不准，地面摩擦力会改变转向量）。</li>
+<li><strong>方案 B（闭环 PD）</strong>：以陀螺仪 z 轴角速度为目标，<code>uψ = Kp·(ω_z* − ω_z) + Kd·d(...)</code>。转向稳，但要调参。</li>
+</ul>
+
+<p><strong>本书推荐从方案 A 开始</strong>（P 给基础响应），等直立和速度都稳了，再考虑加 D 抑制过冲（见第 5 章）。理由：转向环是<strong>最不影响稳定性的环</strong>，晚调不会出事；而直立和速度没稳时调转向，你会分不清抖动来自哪个环。</p>
+
+<h3>4.4.3 代码</h3>
+
+<pre class="code"><code>/* ===================== balance.c（转向环部分） ===================== */
+#define TURN_MAX_PWM   2000.0f   /* 转向差分的最大幅度，取 PWM_MAX 的 ~28% */
+#define TURN_D_MAX     800.0f    /* D 项额外限幅，防止单次过冲 */
+
+static float s_yaw_prev = 0.0f;
+
+/**
+ * @brief 转向环 PD（开环 P + 对角速度的 D）
+ * @param yaw_cmd         遥控转向量，-1.0(左) ~ +1.0(右)
+ * @param yaw_rate_now    当前偏航角速度（°/s），可填 0 表示无反馈
+ * @retval uψ（PWM 计数，正值=向右转）
+ */
+float Balance_Turn(float yaw_cmd, float yaw_rate_now, float dt)
+{
+    /* 1) P 项：转向量直接映射成差分 */
+    float p = g_bal.turn.kp * TURN_MAX_PWM * yaw_cmd;
+
+    /* 2) D 项：抑制转向速率突变（转向过冲） */
+    float d = 0.0f;
+    if (dt &gt; 0.0f) {
+        float rate = (yaw_rate_now - s_yaw_prev) / dt;
+        s_yaw_prev = yaw_rate_now;
+        d = g_bal.turn.kd * rate;
+        if (d &gt;  TURN_D_MAX) d =  TURN_D_MAX;
+        if (d &lt; -TURN_D_MAX) d = -TURN_D_MAX;
+    }
+
+    float u = p + d;
+    if (u &gt;  TURN_MAX_PWM) u =  TURN_MAX_PWM;
+    if (u &lt; -TURN_MAX_PWM) u = -TURN_MAX_PWM;
+
+    return u;
+}</code></pre>
+
+<blockquote>
+<p><strong>如果你的车没有偏航反馈</strong>（没有 z 轴陀螺仪可用，或不想用），直接把 <code>yaw_rate_now</code> 传 0，此时 D 项为 0，退化成纯 P。这完全可用。</p>
+</blockquote>
+
+<h2>4.5 三环合成到左右轮 PWM</h2>
+
+<h3>4.5.1 合成、方向、限幅的完整流程</h3>
+
+<pre class="code"><code>/* ===================== balance.c（合成部分） ===================== */
+
+/**
+ * @brief 把浮点 PWM 值写到 TIM1 的两个通道，同时处理方向引脚
+ * @param pwm_left   左轮 PWM，正 = 前进方向
+ * @param pwm_right  右轮 PWM，正 = 前进方向
+ */
+static void SetPWM(float pwm_left, float pwm_right)
+{
+    /* --- 1. 限幅到 [−PWM_MAX, +PWM_MAX] --- */
+    if (pwm_left  &gt;  PWM_MAX) pwm_left  =  PWM_MAX;
+    if (pwm_left  &lt; -PWM_MAX) pwm_left  = -PWM_MAX;
+    if (pwm_right &gt;  PWM_MAX) pwm_right =  PWM_MAX;
+    if (pwm_right &lt; -PWM_MAX) pwm_right = -PWM_MAX;
+
+    /* --- 2. 左轮：方向 + 占空比 --- */
+    if (pwm_left &gt;= 0.0f) {
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_SET);     /* AIN1 = 1 */
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_RESET);   /* AIN2 = 0 */
+        __HAL_TIM_SET_COMPARE(&amp;htim1, TIM_CHANNEL_1, (uint32_t)pwm_left);
+    } else {
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_1, GPIO_PIN_RESET);   /* AIN1 = 0 */
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_2, GPIO_PIN_SET);     /* AIN2 = 1 */
+        __HAL_TIM_SET_COMPARE(&amp;htim1, TIM_CHANNEL_1, (uint32_t)(-pwm_left));
+    }
+
+    /* --- 3. 右轮 --- */
+    if (pwm_right &gt;= 0.0f) {
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_4, GPIO_PIN_RESET);
+        __HAL_TIM_SET_COMPARE(&amp;htim1, TIM_CHANNEL_4, (uint32_t)pwm_right);
+    } else {
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3, GPIO_PIN_RESET);
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_4, GPIO_PIN_SET);
+        __HAL_TIM_SET_COMPARE(&amp;htim1, TIM_CHANNEL_4, (uint32_t)(-pwm_right));
+    }
+}</code></pre>
+
+<p><strong>核心合成语句</strong>（这就是第 1 章 1.4 节公式的落地）：</p>
+
+<pre class="code"><code>/**
+ * @brief 5 ms 控制中断里调用的总入口
+ */
+void Balance_Step(void)
+{
+    /* ===== 1. 取输入 ===== */
+    float theta = g_att.angle_deg;          /* 融合角度，° */
+    float omega = g_att.gyro_dps;           /* 俯仰角速度，°/s */
+
+    float v_left, v_right;
+    Encoder_GetSpeed(&amp;v_left, &amp;v_right);    /* 见 4.5.2，单位 m/s */
+
+    float v_avg  = 0.5f * (v_left + v_right);   /* 速度环用平均，消掉转向分量 */
+    float yaw    = g_remote_yaw;                 /* 遥控，-1~+1 */
+    float yaw_gyro = g_att.yaw_rate_dps;         /* 可填 0 */
+
+    float dt = 0.005f;   /* 或用实测：见 3.2.3 */
+
+    /* ===== 2. 外环：速度 → 修正期望倾角 ===== */
+    float d_theta_ref = Balance_Speed(v_avg, g_v_target, dt);
+
+    /* ===== 3. 内环：直立 PD，目标是&quot;机械中值 + 速度环修正&quot; ===== */
+    float theta_ref = ANGLE_TRIM_DEG + d_theta_ref;
+    float u_theta   = Balance_Upright(theta, omega, theta_ref);
+
+    /* ===== 4. 并联环：转向 PD ===== */
+    float u_psi = Balance_Turn(yaw, yaw_gyro, dt);
+
+    /* ===== 5. 合成到左右轮 ===== */
+    float pwm_left  = u_theta - u_psi;   /* 同号分量 + 反号分量 */
+    float pwm_right = u_theta + u_psi;
+
+    /* ===== 6. 输出（内含限幅） ===== */
+    SetPWM(pwm_left, pwm_right);
+}</code></pre>
+
+<h3>4.5.2 编码器 → 车速的换算</h3>
+
+<pre class="code"><code>/* ===================== encoder_speed.c ===================== */
+#include &quot;encoder.h&quot;
+
+#define ENCODER_LINES_MOTOR  13        /* 电机轴线数，按手册填 */
+#define ENCODER_ICPR         (4 * ENCODER_LINES_MOTOR)
+#define GEAR_RATIO           20.409f
+#define WHEEL_DIAMETER_M     0.048f
+#define WHEEL_PERIM_M        (3.14159265f * WHEEL_DIAMETER_M)
+
+/* 每米经过多少个编码器计数（强制浮点，避免整数除法把 3.14159265f 变成 3） */
+#define COUNTS_PER_METER     ((float)ENCODER_ICPR * GEAR_RATIO / WHEEL_PERIM_M)
+
+static uint16_t last_cnt_L = 0, last_cnt_R = 0;
+
+/**
+ * @brief 读取车速（m/s）
+ * @note  必须在固定周期（如 5ms/10ms）调用，dt 用于把计数差换算成速率
+ */
+void Encoder_GetSpeed(float *v_left, float *v_right)
+{
+    uint16_t cnt_L = (uint16_t)__HAL_TIM_GET_COUNTER(&amp;htim2);
+    uint16_t cnt_R = (uint16_t)__HAL_TIM_GET_COUNTER(&amp;htim3);
+
+    /* 有符号差分：先转 int16_t 再相减，自动处理 16 位回绕 */
+    int16_t dL = (int16_t)(cnt_L - last_cnt_L);
+    int16_t dR = (int16_t)(cnt_R - last_cnt_R);
+    last_cnt_L = cnt_L;
+    last_cnt_R = cnt_R;
+
+    /* 若实测方向与&quot;前进&quot;相反，在这里取反（见 3.4.2 第 4 步） */
+    /* dL = -dL; */
+
+    const float dt   = CONTROL_DT_S;          /* 0.005 或 0.010 */
+    const float k    = 1.0f / (COUNTS_PER_METER * dt);
+
+    *v_left  = (float)dL * k;
+    *v_right = (float)dR * k;
+}</code></pre>
+
+<p><strong>以本项目参数核对</strong>：CPR0=13 → ICPR=52，<code>COUNTS_PER_METER = 52 × 20.409 / 0.1508 ≈ 7 038 counts/m</code>。</p>
+
+<ul>
+<li>车速 1.0 m/s → 7 038 counts/s；</li>
+<li>5 ms 窗口 → 35 个计数；</li>
+<li>每个计数 ≈ 0.0286 m/s → <strong>量化误差约 ±2.9%</strong>（1/35）。</li>
+</ul>
+
+<p>这个精度对速度环够用，但也是为什么必须加一阶低通——<strong>否则 3% 的台阶噪声会被 P 项直接放大</strong>（第 5 章 5.3 节会给出"现象对照"）。</p>
+
+<h3>4.5.3 PWM 限幅保护：三个层次</h3>
+
+<p>限幅不是"加个 if 就完事"，它需要在三个层次上都有保护：</p>
+
+<table>
+<tr><th>层次</th><th>保护对象</th><th>代码位置</th><th>失败后果</th></tr>
+<tr><td><strong>① 单环输出限幅</strong></td><td>单个环的输出</td><td><code>Balance_Upright</code> / <code>Balance_Speed</code> / <code>Balance_Turn</code> 内部</td><td>某一环单独吃满量程，其他环没空间</td></tr>
+<tr><td><strong>② 合成后限幅</strong></td><td>左右轮最终 PWM</td><td><code>SetPWM()</code> 开头</td><td>PWM 计数超过 ARR → 电机持续全速，且方向可能翻转（见下）</td></tr>
+<tr><td><strong>③ 硬件极性限幅</strong></td><td>驱动芯片</td><td><code>SetPWM()</code> 里"一高一低"的方向引脚写法</td><td>两个方向脚同时为高 → <strong>TB6612 短路保护/刹车</strong>，发热严重</td></tr>
+</table>
+
+<p><strong>第 ② 层的一个隐藏陷阱</strong>：<code>__HAL_TIM_SET_COMPARE</code> 接受 <code>uint32_t</code>。如果你把 <code>-3000.0f</code> 直接强转成 <code>uint32_t</code>，会得到一个巨大的正数，写入 CCR 后<strong>输出会持续为高（100% 占空比）</strong>。所以你必须在转换前<strong>先取绝对值</strong>（见 <code>SetPWM</code> 的实现：负分支里用 <code>-pwm_left</code>）。</p>
+
+<p><strong>第 ③ 层为什么重要</strong>：TB6612 的 AIN1/AIN2 同时为高时是"刹车（短接电机两端）"模式，同时为低是"滑行"。如果代码里出现"两个都写 SET"，电机会被短路制动，产生很大的制动电流（超过 2 A 堵转电流），驱动芯片会迅速发烫甚至烧毁。<strong>一定要保证两个方向脚严格互斥——<code>SetPWM</code> 中的 if/else 结构天然保证了这一点。</strong></p>
+
+<p><strong>软件限幅的额外价值</strong>：把 <code>PWM_MAX</code> 设成 ARR（7200）是"理论最大"，但实际应该留余量，理由有两条：</p>
+
+<ol>
+<li><strong>转向环需要叠加空间</strong>（第 1 章 1.4 节）；</li>
+<li><strong>电池电压下降时，同样的占空比产生的力矩变小</strong>（第 6 章），如果你一开始就贴满上限，电压掉下来后就没有"补偿空间"了。</li>
+</ol>
+
+<h2>4.6 接入中断的完整骨架</h2>
+
+<pre class="code"><code>/* ===================== stm32f1xx_it.c 或回调实现处 ===================== */
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+    if (htim-&gt;Instance != TIM4) {
+        return;
+    }
+
+    /* 1) 采样：只读缓存，绝不在这里做 I2C 阻塞读 */
+    /*    （原始数据由主循环里的 MPU6050_ReadData 持续刷新） */
+
+    /* 2) 姿态融合 */
+    float acc_deg  = IMU_GetAccelAngle();       /* 加速度计解算，° */
+    float gyro_dps = IMU_GetGyroDps();          /* 已校零，°/s */
+    Attitude_Update(&amp;g_att, acc_deg, gyro_dps, HAL_GetTick());
+
+    /* 3) 三环 + 输出 */
+    Balance_Step();
+
+    /* 4) 调试用：每 N 拍打印一次（不要每拍都打印！） */
+    static uint8_t div = 0;
+    if (++div &gt;= 20) {          /* 20 × 5ms = 100 ms 一次 */
+        div = 0;
+        // Debug_Print(g_att.angle_deg, g_bal.v_filtered, g_bal.u_theta);
+    }
+}</code></pre>
+
+<blockquote>
+<p><strong>为什么调试打印要分频？</strong> 因为 115200 波特率下，一行 40 字符的 <code>printf</code> 需要约 3.5 ms。如果你在 5 ms 中断里打印，<strong>打印本身就吃掉 70% 的时间片</strong>，控制节拍直接崩溃。这是第 6 章"中断周期过长"的第二个成因。</p>
+</blockquote>
+
+<h2>4.7 自检问题</h2>
+
+<ol>
+<li><code>Balance_Upright</code> 里的 D 项写成 <code>-kd * DEG_TO_PWM_GAIN * gyro_dps</code>，注意它没有经过 <code>PID_Calc()</code>。请说明：这样写与调用 <code>PID_Calc()</code> 在数学上是否等价？如果不等价，差在哪一项上？为什么这个差异在直立环里可以忽略，但在速度环里就不能忽略？</li>
+<li>如果把 <code>SetPWM()</code> 的限幅从"合成后"改成"先分别限幅 uθ 和 uψ，再相加"，在正常的直线行驶中几乎看不出区别。请构造一个具体场景，说明这种改法会产生的错误行为。（提示：想想什么时候两个环都接近上限。）</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>第 5 章 分阶段整定方法</h1>
+
+<h2>5.0 整定前必须做好的三件事</h2>
+
+<p><strong>这三件事没做完，不要开始调参。</strong> 因为整定过程中的每一个"现象"都必须能归因到一个参数，如果基础不牢，你会把硬件问题和参数问题混为一谈，然后把所有参数试一遍，最后也不知道哪一组是对的。</p>
+
+<h3>① 能在线改参数（串口命令）</h3>
+
+<p><strong>这是本章效率的 90%。</strong> 如果每次改 Kp 都要重新编译下载（约 30 秒），你调一组参数要 10 分钟；如果能用串口 <code>kp=900</code> 立刻生效，你调一组只要 10 秒。<strong>整定的本质是试错，而试错的成本决定了你能试多少次。</strong></p>
+
+<p>最小实现：在 <code>main()</code> 的 <code>while(1)</code> 里读串口，解析 <code>kp/v/900</code> 这样的字符串，直接写 <code>g_bal.upright.kp</code>。<strong>注意：修改参数在中断外进行，而中断里在读取，所以 <code>kp</code> 要声明为 <code>volatile</code>，或者修改时短暂关中断</strong>（<code>__disable_irq()</code> / <code>__enable_irq()</code> 包住那几行赋值）。</p>
+
+<h3>② 能实时看数据</h3>
+
+<p>串口打印（每 100 ms 一行）：</p>
+
+<pre class="code"><code>θ=+1.23  ω=+0.5  v=+0.42  v_f=+0.31  uθ=+312  Δθ*=+0.8  L=+380 R=+244</code></pre>
+
+<p><strong>最少要有 θ、v、uθ 三个量。</strong> 没有数据，你只能靠猜。</p>
+
+<h3>③ 有一个安全的测试环境</h3>
+
+<ul>
+<li><strong>行车测试</strong>：先在双腿之间夹着车，或者用一根绳拴住，防止它冲出桌面；</li>
+<li><strong>悬空测试</strong>：把车架在两个凳子上，轮子悬空——用于验证方向、看速度环的响应；</li>
+<li><strong>防摔</strong>：在车体两侧放软垫。车倒下时如果撞到硬物，MPU6050 的焊点是最容易断的。</li>
+</ul>
+
+<h3>④ 先校准，再调参</h3>
+
+<p>上电前<strong>车必须静止放在水平面上</strong>（<code>MPU6050_CalibrateGyro()</code> 会在此期间采集 1000 个样本）。如果开机瞬间有人在碰车，零偏就是错的，后面所有现象都不可信。</p>
+
+<blockquote>
+<p><strong>判断零偏是否校准成功</strong>：开机后立刻看串口打印的 ω。<strong>如果静止时 |ω| &gt; 0.5 °/s，说明零偏没校准好</strong>，重新上电，或者用第 3 章的问题 1 修好系数。</p>
+</blockquote>
+
+<h2>5.1 第一阶段：直立环（PD）</h2>
+
+<h3>5.1.1 目标</h3>
+
+<blockquote>
+<p><strong>让车在没有人扶的情况下，站立 5 秒以上，偶尔小幅度晃动但不倒。</strong></p>
+</blockquote>
+
+<p><strong>只做这一件事</strong>：速度环和转向环<strong>全部关闭</strong>（<code>ki_speed = 0</code>、<code>kp_speed = 0</code>、<code>turn.kp = 0</code>），<code>Δθ*</code> 恒为 0，<code>uψ</code> 恒为 0。</p>
+
+<h3>5.1.2 步骤 A：先把 Kp 加到"能站但抖"</h3>
+
+<p><strong>操作</strong>：<code>Kd = 0</code>，Kp 从 0 开始，每次增加约 30%（比如 300 → 400 → 520 → 680 → 880 ...），每次都让车起来试试。</p>
+
+<p><strong>你应该看到的过程</strong>（这是正常现象，不要慌）：</p>
+
+<table>
+<tr><th>Kp</th><th>现象</th><th>说明</th></tr>
+<tr><td>很小</td><td>车完全不响应，直接倒向一边</td><td>弹簧太软</td></tr>
+<tr><td>中等</td><td>车试图回正，但<strong>往回摆过头</strong>，朝另一边倒</td><td>一个方向能拉回来但振荡，是"欠阻尼"</td></tr>
+<tr><td><strong>继续加大</strong></td><td>车能在垂直附近<strong>抖动</strong>着站住，抖得很厉害但不倒</td><td><strong>这就是目标</strong></td></tr>
+<tr><td>过大</td><td>车一上电就朝一个方向猛冲，或者高频尖叫</td><td>过头了，回调</td></tr>
+</table>
+
+<p><strong>为什么 Kp 加到"抖"才算够？</strong> 因为在 <code>Kd = 0</code> 时，系统的阻尼只来自电机反电动势和摩擦，这个阻尼远远不够。<strong>Kp 必须大到"能产生足够的恢复力"，系统的"临界稳定"才会出现。</strong> 如果 Kp 不够大，你加 Kd 也没用（Kd 的作用是"给已经很积极的恢复力加阻尼"，不是"创造恢复力"）。</p>
+
+<p><strong>怎么判断"抖而不是倒"？</strong> 抖 = 角度在小范围内（±2°）高频摆动；倒 = 角度单调变大直到 90°。这两者完全不同。</p>
+
+<h3>5.1.3 步骤 B：加 Kd 压振</h3>
+
+<p><strong>操作</strong>：Kp 保持在"抖但能站"的值，Kd 从 0 开始，每次增加约 30%。</p>
+
+<p><strong>你应该看到</strong>：</p>
+
+<ul>
+<li>Kd 增大 → 抖动幅度<strong>逐渐减小</strong>，车身从"抖"变成"轻微晃"，再到"稳稳站着"；</li>
+<li>Kd 继续增大 → 抖动频率变高、幅度可能又开始增大，<strong>出现高频啸叫（电机发出持续的"嗡嗡"或"吱吱"声）</strong>；</li>
+<li><strong>最佳点是"啸叫刚要出现"的前一档，往回退一档。</strong></li>
+</ul>
+
+<h3>5.1.4 Kd 过大的判断与回调（这一节请反复读）</h3>
+
+<p><strong>为什么会啸叫？</strong> 因为 Kd 是对角速度的线性放大。而陀螺仪的角速度信号里含有<strong>高频噪声</strong>（量化噪声、电机振动耦合、I²C 读取的偶然错位）。Kd 乘噪声 = 高频抖动信号。这个信号经过电机、车体、传感器、再回到 Kd，形成了<strong>高频正反馈回路</strong>。</p>
+
+<blockquote>
+<p><strong>关键认识</strong>：啸叫不是"Kd 太大导致不稳定"这么笼统。它是<strong>Kd 放大了一个你的传感器无法准确测量的高频分量</strong>。所以：</p>
+</blockquote>
+
+<p><strong>判断方法（三步）</strong>：</p>
+
+<ol>
+<li><strong>听</strong>：啸叫是<strong>持续的、音频稳定的</strong>（像蜂鸣），而不是断续的"哒哒"声（后者是机械间隙）；</li>
+<li><strong>摸</strong>：电机外壳<strong>很快变热</strong>，但车并没有在做明显的功——能量全部变成了高频振荡；</li>
+<li><strong>看数据</strong>：串口打印的 <code>uθ</code> 在<strong>每两个相邻采样之间</strong>剧烈跳变（比如 +1200 → −800 → +900），而 <code>θ</code> 变化很小。</li>
+</ol>
+
+<p><strong>回调策略</strong>（按顺序试）：</p>
+
+<table>
+<tr><th>措施</th><th>操作</th><th>原理</th></tr>
+<tr><td><strong>① 降到啸叫阈值下 1~2 档</strong></td><td>Kd × 0.7</td><td>最简单，先确认是 Kd 问题</td></tr>
+<tr><td><strong>② 给 D 项加低通</strong></td><td><code>d = LPF(d, 0.2f)</code></td><td>滤掉角速度的高频噪声，这是<strong>最有效的办法</strong></td></tr>
+<tr><td><strong>③ 降低陀螺仪噪声</strong></td><td>检查 <code>mpu6050.c</code> 的换算系数（第 3 章问题 1）；确认 I²C 没有读取错误</td><td>从源头减少噪声</td></tr>
+<tr><td><strong>④ 增大控制周期？</strong></td><td><strong>不要</strong></td><td>这会降低相位裕度，让振荡更严重</td></tr>
+</table>
+
+<p><strong>措施 ② 的具体写法</strong>：</p>
+
+<pre class="code"><code>static float s_d_lpf = 0.0f;
+float d_raw = -kd * DEG_TO_PWM_GAIN * gyro_dps;
+s_d_lpf = LPF_Update(s_d_lpf, d_raw, 0.2f);    /* fc ≈ 10~20 Hz */</code></pre>
+
+<blockquote>
+<p><strong>注意</strong>：D 项的低通会引入相位滞后，<strong>减弱 Kd 的阻尼作用</strong>。所以加了低通之后，你可能需要把 Kd 再加大一点（10%~20%）来补偿。这是正常的，不是"滤波让系统变差"。</p>
+</blockquote>
+
+<h3>5.1.5 第一阶段的"现象 → 原因 → 动作"对照表</h3>
+
+<table>
+<tr><th>现象</th><th>可能原因</th><th>下一步动作</th></tr>
+<tr><td>车朝一个方向<strong>直接倒</strong>，完全没有回正的力</td><td>① Kp 太小；② 角度符号反；③ PWM 方向反</td><td>先按第 3 章四步法验证符号链（<strong>此时不要动 Kp</strong>）；符号对再加大 Kp</td></tr>
+<tr><td>车<strong>倒向哪边就往哪边加速</strong>（越倒越快）</td><td>极性反（直立环输出或 PWM 方向）</td><td>用 3.4.2 第 3 步验证；<strong>必须做，否则正确 Kp 也救不了</strong></td></tr>
+<tr><td>车能站，但<strong>持续一个方向缓慢漂移</strong></td><td>① <code>ANGLE_TRIM_DEG</code> 不准（机械中值偏了）；② 陀螺零偏未校准</td><td>先把车放在真正水平处读 <code>θ</code>，写入 <code>ANGLE_TRIM_DEG</code>；检查静止 ω</td></tr>
+<tr><td>车<strong>来回大摆</strong>（周期约 0.5~1 秒）</td><td>Kp 偏大或 Kd 偏小（欠阻尼）</td><td>先加 Kd 30%；仍摆则 Kp 略减</td></tr>
+<tr><td>车<strong>高频抖动</strong>（抖得像手机振动，周期 &lt; 50 ms）</td><td>Kd 偏大 / 角速度噪声大</td><td>按 5.1.4 三步判断，先降 Kd</td></tr>
+<tr><td>电机<strong>持续蜂鸣、发烫</strong>，但车没在动</td><td>Kd 过大导致高频正反馈</td><td>按 5.1.4 措施 ②（给 D 项加低通）</td></tr>
+<tr><td>车<strong>能站但一直朝某个方向偏</strong>，手推一下能回来，但回来后又往那个方向偏</td><td>机械问题：车本身左右不平衡，或者轮子不圆</td><td>先用配重把车调平，这不是 PID 能解决的</td></tr>
+<tr><td>一上电车就<strong>猛地冲出去</strong></td><td>积分饱和（速度环的，或者直立环误用了 I）</td><td><strong>直立环绝对不要 I 项</strong>；检查速度环 Kp/Ki 是否为 0</td></tr>
+</table>
+
+<blockquote>
+<p><strong>最后一行值得强调</strong>：直立环<strong>不能用积分</strong>。因为直立环的稳态误差不存在（车只要还在站，角度误差就必然被 P 项推到很小），加积分只会让它对"目标"产生不必要的追随，导致车缓慢地漂到积分饱和。</p>
+</blockquote>
+
+<h2>5.2 第二阶段：速度环（PI）</h2>
+
+<h3>5.2.1 前置条件</h3>
+
+<p><strong>只有在第一阶段"车能稳定站立 5 秒以上、没有啸叫、角度抖动 &lt; ±1°"之后</strong>，才开始这一步。否则速度环的任何调整都会被直立环的不稳定掩盖。</p>
+
+<h3>5.2.2 为什么只用 PI，不用 D</h3>
+
+<p><strong>理由有三，每一条都是硬约束</strong>：</p>
+
+<ol>
+<li><strong>速度信号本身被量化噪声污染</strong>（5 ms 窗口只有几十个计数）。D 项是对速度做微分，等于<strong>对噪声求导</strong>，噪声会被放大到不可用。</li>
+<li><strong>速度环的输出经过直立环才能影响车速</strong>，这个通路本身有两个积分环节（电机惯性 + 直立环的"倾角→加速度"），系统已经是二阶了。再加 D 会让相位进一步超前，与内环的滞后叠加，容易振荡。</li>
+<li><strong>D 项的作用是"预测未来的误差"，而速度的变化本身要靠倾角去驱动</strong>——你无法通过"刹一下"来让速度立刻变化，只能通过"改变倾角"让加速度变化。所以对速度做微分在物理上没有直接意义。</li>
+</ol>
+
+<blockquote>
+<p><strong>一句话</strong>：速度环是"外环"，它的任务是<strong>消除稳态误差</strong>（这正是 I 项的活），不是"快速响应"（那是内环的活）。</p>
+</blockquote>
+
+<h3>5.2.3 积分限幅的作用（重点）</h3>
+
+<p>速度环的积分项<strong>一定会</strong>遇到饱和。原因是：</p>
+
+<p><strong>平衡车的速度是有界的，但误差会持续存在。</strong> 举个例子：你用手把车按住不让它动，但目标速度是 0.5 m/s。此时：</p>
+
+<ul>
+<li>误差 e = 0.5 m/s（恒定且不为零）；</li>
+<li>积分项<strong>每秒累加</strong> <code>Ki × 0.5 × 1</code>；</li>
+<li>几秒后，积分项就会达到上限。</li>
+</ul>
+
+<p><strong>如果没有积分限幅</strong>：你松手时，积分项已经是上限的几十倍，输出会饱和到 <code>SPEED_OUT_MAX_DEG</code>，<strong>车会以最大倾角往前猛冲</strong>，然后积分要花同样长的时间才能"吐"回去——这期间车已经跑了很远，而且可能撞墙。</p>
+
+<p><strong>有了积分限幅</strong>：积分最多贡献 <code>SPEED_INTEG_MAX</code>（本书建议 0.10 m/s 的等效修正），松手时车会"温和地"加速，不会暴冲。</p>
+
+<p><strong>积分限幅怎么取？</strong> 经验公式：</p>
+
+<pre class="code"><code>SPEED_INTEG_MAX ≈ 0.3 × SPEED_OUT_MAX_DEG</code></pre>
+
+<p>因为积分项在稳态时要承担主要出力（消除误差），但又要留出 70% 给 P 项做动态响应。</p>
+
+<h3>5.2.4 "车直立着却加速跑掉"：先查极性还是先调参数？</h3>
+
+<p><strong>这是本章最重要的一个判断题。</strong></p>
+
+<p><strong>答案：先查极性，而且只需要 30 秒。</strong></p>
+
+<p><strong>为什么？</strong> 因为"加速度跑掉"这个现象，在<strong>极性正确但参数不对</strong>时<strong>几乎不可能发生</strong>。参数不对的典型表现是：</p>
+
+<ul>
+<li>Kp 太大 → 车<strong>来回点</strong>（前进-后退振荡）；</li>
+<li>Ki 太大 → 车<strong>缓慢地往一个方向溜</strong>，但速度会稳定在某个值，不会持续加速；</li>
+<li>Kp/Ki 太小 → 车<strong>能站但速度不受控</strong>（也就是第 1 章说的"匀速漂"），同样不会"持续加速"。</li>
+</ul>
+
+<p><strong>而"持续加速"意味着</strong>：速度环看到了速度误差，做出了"应该减速"的判断，但这个判断被转换成了<strong>"加速"</strong>的动作。这是纯粹的符号错误，<strong>不是参数能修好的</strong>。</p>
+
+<p><strong>验证方法（30 秒）</strong>：</p>
+
+<pre class="code"><code>/* 临时把速度环的输出取反，再试一次 */
+float d_theta_ref = -Balance_Speed(v_avg, g_v_target, dt);</code></pre>
+
+<p>如果取反后"加速跑掉"消失了（哪怕变得很抖），<strong>说明就是极性反</strong>。此时不要保留这个负号，而是回去修正<strong>编码器方向</strong>或<strong>速度环误差的定义</strong>（<code>e = v_target - v</code> 的符号），因为负号是"补丁"，会在第 6 章的某个场景下咬你一口。</p>
+
+<p><strong>速度环极性的正确判断方法</strong>（不靠试）：</p>
+
+<blockquote>
+<p><strong>定性地想</strong>：如果车比目标速度<strong>快</strong>了，速度环应该让车<strong>减</strong>速；让平衡车减速的唯一办法是<strong>让期望倾角往记后退</strong>方向偏，也就是让直立环产生一个向后的力矩。</p>
+<p>所以：<code>v &gt; v_target</code> 时，<code>Δθ*</code> 必须让车<strong>向后倾</strong>。如果你的 <code>Δθ*</code> 增大对应"向前倾"（即 θ* 增大），那么 <code>Δθ*</code> 就应该<strong>为负</strong>。</p>
+</blockquote>
+
+<p><strong>用一句话检验代码</strong>：</p>
+
+<pre class="code"><code>float e = v_target - s_v_lpf;          /* 车太快 → e &lt; 0 */
+float p = g_bal.speed.kp * SPEED_ERR_TO_DEG * e;   /* → p &lt; 0 */
+/* θ_ref = ANGLE_TRIM + p；p 为负 → θ_ref 减小 → 车往后倾 → 减速 ✓ */</code></pre>
+
+<p><strong>这个推导链必须能自己复述一遍。</strong> 如果复述不出来，说明你还没真正理解速度环的作用方向，此时去调参数会像买彩票。</p>
+
+<h3>5.2.5 整定步骤</h3>
+
+<p><strong>前提</strong>：直立环已稳，<code>ANGLE_TRIM_DEG</code> 已准确（车能站着不动超过 5 秒，不朝任何方向漂）。</p>
+
+<table>
+<tr><th>步骤</th><th>操作</th><th>期望现象</th></tr>
+<tr><td><strong>① 只开 P</strong></td><td><code>ki = 0</code>，<code>kp</code> 从小到大（每个值试 5 秒）</td><td>车能站，但速度<strong>回不到 0</strong>——会停在某个非零速度（这就是"稳态误差"）</td></tr>
+<tr><td><strong>② 加 I</strong></td><td><code>ki</code> 从 0 慢慢增加</td><td>车被推一下后，能<strong>慢慢回到原地</strong>，且<strong>不来回找</strong></td></tr>
+<tr><td><strong>③ 调 Kp 达到平衡</strong></td><td>如果 Kp 太大 → 车前后点；太小 → 回零太慢</td><td>找到"回零快但不过冲"的点</td></tr>
+<tr><td><strong>④ 加低通</strong></td><td>如果车有轻微的高频前后抖动，<code>LPF_ALPHA_SPEED</code> 减小一档（如 0.061 → 0.04）</td><td>抖动减小</td></tr>
+<tr><td><strong>⑤ 验证积分限幅</strong></td><td>用手按住车 3 秒（目标速度 0.3 m/s），然后松手</td><td>车应该<strong>温和起步</strong>，不应暴冲</td></tr>
+</table>
+
+<h3>5.2.6 速度环整定的"现象 → 原因 → 动作"对照表</h3>
+
+<table>
+<tr><th>现象</th><th>可能原因</th><th>下一步动作</th></tr>
+<tr><td>车<strong>加速跑掉</strong>（越跑越快）</td><td>速度环极性反（不是参数问题）</td><td>按 5.2.4 用 30 秒验证法，然后修编码器方向</td></tr>
+<tr><td>车<strong>能站但匀速漂</strong>（速度环完全没起作用）</td><td>① <code>kp</code>/<code>ki</code> 全为 0；② <code>SPEED_ERR_TO_DEG</code> 太小；③ 速度读数恒为 0（编码器没读到）</td><td><strong>先打印 <code>v</code></strong>：如果 <code>v</code> 恒为 0，问题在编码器；<code>v</code> 正常再调参数</td></tr>
+<tr><td>车<strong>前后来回点</strong>（周期 1~2 秒）</td><td>Kp 太大 / 低通不够</td><td>Kp × 0.7；<code>LPF_ALPHA_SPEED</code> 减半</td></tr>
+<tr><td>车<strong>缓慢地往一个方向溜</strong>，但速度最终稳定</td><td>Ki 太小（稳态误差没消除）</td><td>Ki 增加 30%</td></tr>
+<tr><td>车<strong>静止时还在轻微前后抖</strong>（高频）</td><td>速度噪声进 P 项；低频率不够</td><td>加大低通（alpha 减小）；检查编码器量化噪声（第 1 章表格）</td></tr>
+<tr><td>松手后车<strong>猛冲一下</strong>再慢下来</td><td><strong>积分饱和</strong></td><td>减小 <code>SPEED_INTEG_MAX</code>；检查是否按住时目标速度非 0</td></tr>
+<tr><td>车被推一下后<strong>回不到原位置</strong>，停在新位置</td><td>有 P 无 I（或 Ki 太小）</td><td>加 Ki</td></tr>
+<tr><td>车<strong>回零时来回找 2~3 次</strong>才停</td><td>Ki 太大</td><td>Ki × 0.7</td></tr>
+<tr><td>车<strong>站着但轮子持续加速</strong>（轮子空转或打滑）</td><td>编码器读数与 PWM 方向不一致（第 3 章第 4 步没做）</td><td>重新验证 3.4.2 第 4 步</td></tr>
+</table>
+
+<h2>5.3 第三阶段：转向环（PD）</h2>
+
+<h3>5.3.1 前置条件</h3>
+
+<p><strong>直立和速度都稳了，车能站在原地超过 10 秒不动</strong>。此时加转向才是安全的。</p>
+
+<h3>5.3.2 步骤 A：先 P 给基础响应</h3>
+
+<p><strong>操作</strong>：<code>yaw_cmd</code> 用一个固定的测试值（比如串口输入 <code>yaw=0.3</code>），<code>kd_turn = 0</code>，<code>kp_turn</code> 从小加到"能明显转向"。</p>
+
+<p><strong>你应该看到</strong>：车开始转，转的时候<strong>车身仍然保持垂直</strong>（如果转向时车身倾斜，说明你的左右轮映射错了——可能是 <code>SetPWM</code> 里的左右搞反了）。</p>
+
+<blockquote>
+<p><strong>关键验证</strong>：<strong>转向时车不能歪。</strong> 如果一转向车就倾斜，说明你的差分符号错了：本该是"左+右−"，实际做成了"左+右+"（变成前后加速）。<strong>这个错误非常常见</strong>，因为它在直线行驶时完全正常。</p>
+</blockquote>
+
+<h3>5.3.3 步骤 B：加 D 抑制过冲</h3>
+
+<p><strong>为什么需要 D？</strong> 因为转向环如果只有 P，车会：</p>
+
+<ul>
+<li>打方向 → 快速转起来 → 转过头 → 往回修正 → 再转过头...</li>
+</ul>
+
+<p>这叫<strong>转向过冲（overshoot）</strong>，表现为"打方向后车头来回摆几下才稳定"。</p>
+
+<p><strong>操作</strong>：<code>kp_turn</code> 固定，<code>kd_turn</code> 从 0 慢慢加。</p>
+
+<p><strong>D 项在这里作用于什么？</strong> 见 4.4.3 的代码：<code>d = kd × (ω_z[k] − ω_z[k−1]) / dt</code>，即<strong>偏航角速度的变化率</strong>（偏航角加速度）。</p>
+
+<blockquote>
+<p><strong>为什么不用"yaw_cmd 的变化率"？</strong> 因为那是对<strong>指令</strong>求微分——遥控打杆的瞬间会产生一个巨大的微分尖峰（微分冲击），表现为"一打杆车就猛地一顿"。用<strong>反馈量（ω_z）</strong>的微分就避免了这个问题（这就是 4.1.2 的 <code>use_measure_deriv</code> 标志）。</p>
+</blockquote>
+
+<p><strong>没有 z 轴陀螺仪怎么办？</strong> 用 <code>yaw_rate_now = 0</code>，D 项为 0，退化成纯 P。此时转向会稍有过冲，但对初学者完全够用。<strong>不要为了加 D 而硬造一个"偏航角速度"</strong>（比如对编码器差分求导），那会把测速噪声变成转向抖动。</p>
+
+<h3>5.3.4 转向环的"现象 → 原因 → 动作"对照表</h3>
+
+<table>
+<tr><th>现象</th><th>可能原因</th><th>下一步动作</th></tr>
+<tr><td><strong>完全不能转向</strong></td><td><code>turn.kp = 0</code>；或 <code>yaw_cmd</code> 恒为 0（遥控没接）</td><td>打印 <code>yaw_cmd</code></td></tr>
+<tr><td>转向<strong>方向反了</strong>（打右转左）</td><td><code>uψ</code> 的符号在合成时写反</td><td>检查 <code>pwm_left = uθ - uψ</code> 的符号</td></tr>
+<tr><td>转向时<strong>车身歪</strong></td><td>左右轮映射反了（两条 PWM 接到了对方的电机）</td><td>单独测试 <code>SetPWM(1000, 0)</code> 看哪个轮子转</td></tr>
+<tr><td>转向后<strong>车头来回摆</strong>（过冲）</td><td><code>kd_turn</code> 太小</td><td>加 <code>kd_turn</code></td></tr>
+<tr><td>一打杆<strong>车猛地一顿</strong></td><td>D 项作用于指令（微分冲击）</td><td>改为作用于 <code>ω_z</code>（4.4.3 的写法）</td></tr>
+<tr><td>转向时<strong>车原地打转不前进</strong></td><td><code>uψ</code> 太大，超过了 <code>uθ</code></td><td>减小 <code>TURN_MAX_PWM</code>，或检查 <code>uθ</code> 是否正常工作</td></tr>
+<tr><td>转向<strong>很慢、打不动</strong></td><td><code>kp_turn</code> 太小；或 <code>TURN_MAX_PWM</code> 太小</td><td>加 <code>kp_turn</code></td></tr>
+<tr><td>直线行驶时<strong>车自己往右偏</strong></td><td>两轮的机械阻力不同（轮子不圆、电机不一致）</td><td>这需要"速度环的左右独立修正"，超出本章范围；<strong>先确认不是 <code>uψ</code> 泄漏</strong></td></tr>
+</table>
+
+<h2>5.4 整定总原则（为什么要按这个顺序）</h2>
+
+<p><strong>根本原因：内环稳定是外环稳定性的必要条件。</strong></p>
+
+<p>从控制理论看：外环控制器把内环当作"执行机构"。<strong>如果内环本身会振荡，那么外环看到的执行机构就是"不可预测的"</strong>——它给出一个指令，内环实际输出的却是一个振荡的响应。外环的任何参数都会在这种"噪声放大"下失效。</p>
+
+<p><strong>一个直观的类比</strong>：你指挥一个人去搬东西（内环 = 他的手臂），如果他的手臂一直在抖，你无法判断"他搬不动"是因为他没用力（外环参数太小）还是因为他在抖（内环不稳）。<strong>先把手抖治好，再看指挥是否有效。</strong></p>
+
+<p><strong>同样地</strong>，速度环整定好之前，转向环任何"抖动"你都无法归因——可能是转向环自己的问题，也可能是速度环的仿真传导过来的。</p>
+
+<p><strong>所以铁律</strong>：</p>
+
+<blockquote>
+<p><strong>直立环不"安静"，不碰速度环。速度环不"安静"，不碰转向环。</strong></p>
+</blockquote>
+
+<p><strong>每个阶段的"安静"标准</strong>：</p>
+
+<table>
+<tr><th>阶段</th><th>安静的标准</th></tr>
+<tr><td>直立</td><td>站在水平面上 5 秒，角度波动 &lt; ±1°，无高频啸叫，电机不发热</td></tr>
+<tr><td>速度</td><td>被推一下后能回原位置，且<strong>只回摆一次</strong>（不超过两次），之后静止</td></tr>
+<tr><td>转向</td><td>打方向后车头摆动不超过两次，停下时车身垂直</td></tr>
+</table>
+
+<h2>5.5 自检问题</h2>
+
+<ol>
+<li>你在调直立环时发现：Kp = 600 时车能站但抖；Kp = 900 时抖得一样，但更容易倒。这说明什么？此时你应该去调哪个参数，而不是继续加 Kp？</li>
+<li>车在速度环调好后，被推一下会"回到原地，但又往前冲一点，再回来"，共 3 次才停。请解释这是哪个参数导致的，以及调整方向。如果改为"被推一下后慢慢回到原地，但每次都要 4~5 秒"，又该调整哪个参数？</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>第 6 章 常见翻车点与排查清单</h1>
+
+<h2>6.0 排查的基本原则</h2>
+
+<p><strong>每条排查都必须是"先验证 X，怎么验证"，而不是"检查接线"。</strong> 因为"检查接线"这个动作的问题在于：<strong>你不知道检查什么算对</strong>。本章每条都给出<strong>可观测的判据</strong>。</p>
+
+<p>排查顺序的通用策略是<strong>从信号的源头到终点，逐级验证</strong>：</p>
+
+<pre class="code"><code>传感器数据 → 符号 → 环输出 → PWM → 电机 → 车体运动 → 再回到传感器</code></pre>
+
+<p><strong>每修好一环，就只用那一环的测试方法验证，不要一次改多个地方。</strong> 这是嵌入式调试的铁律：一次只改一个变量。</p>
+
+<h2>6.1 翻车点 ①：角度符号反</h2>
+
+<p><strong>现象</strong>：车"倒向哪边就往哪边加速"（正反馈），或者"Kp 越大倒得越快"。</p>
+
+<p><strong>为什么致命</strong>：这是唯一一个<strong>参数再对也没用</strong>的错误。因为反馈变成了正反馈，系统必然发散。</p>
+
+<p><strong>先验证什么</strong>：<strong>角度符号本身</strong>，而不是 PWM 方向。因为很多人会去改 Kp 的符号，结果变成了另一个正反馈。</p>
+
+<p><strong>怎么验证</strong>（一步一步，不要跳）：</p>
+
+<table>
+<tr><th>步骤</th><th>操作</th><th>期望</th><th>如果不符合</th></tr>
+<tr><td>1</td><td>车平放，串口打印 <code>θ</code>，用手把车头<strong>向下压 10°</strong> 并保持</td><td><code>θ</code> 读数<strong>变大</strong></td><td><code>atan2</code> 参数轴或符号错（见 3.2.4）</td></tr>
+<tr><td>2</td><td>保持下压，串口打印 <code>uθ</code></td><td><code>uθ</code> 为<strong>负</strong></td><td><code>Balance_Upright</code> 的 <code>p</code> 项符号错</td></tr>
+<tr><td>3</td><td>架起车（轮子悬空），车头下压，看轮子转向</td><td>轮子朝"把车往后退"的方向转</td><td>TB6612 接线或 <code>SetPWM</code> 的 if/else 分支错</td></tr>
+<tr><td>4</td><td>车头下压时，看 PWM 实际值</td><td><code>L</code> 和 <code>R</code> <strong>同号且为负</strong></td><td>合成公式里 <code>uθ</code> 的系数错</td></tr>
+</table>
+
+<p><strong>最容易漏掉的一步是第 4 步</strong>：即使前 3 步都对，如果你在合成时写成了 <code>pwm_left = uψ - uθ</code>（顺序错了），整个符号就是反的。<strong>合成语句必须逐个字符核对。</strong></p>
+
+<h2>6.2 翻车点 ②：速度环极性反</h2>
+
+<p><strong>现象</strong>：车能站住，但一旦有速度就被放大——越跑越快，直到撞墙。或者：轻轻一推，车就不受控地跑。</p>
+
+<p><strong>为什么容易发生</strong>：因为速度环的输出要经过直立环，<strong>它的极性错误看起来不像"正反馈"，而像"直立环参数不对"</strong>（因为车确实在动，角度也在变）。很多人会去调直立环 Kp，浪费几个小时。</p>
+
+<p><strong>先验证什么</strong>：<strong>在速度环单独工作、直立环只做"被动稳定"的条件下</strong>，观察速度环的输出方向。</p>
+
+<p><strong>怎么验证</strong>（最直接的方法，30 秒）：</p>
+
+<pre class="code"><code>/* 临时测试：把车架起来（轮子悬空），
+ * 用手转其中一个轮子，制造一个&quot;车在前进&quot;的速度读数 v &gt; 0，
+ * 然后把速度环的输出打印出来 */
+float test = Balance_Speed(+0.5f, 0.0f, 0.01f);  /* v=0.5, target=0 */
+printf(&quot;v=+0.5, target=0 → Δθ* = %f\n&quot;, test);</code></pre>
+
+<p><strong>期望</strong>：车"太快"，应当<strong>减速</strong> → 应往后倾 → <strong><code>Δθ*</code> 为负</strong>。</p>
+
+<p>如果打印出来是<strong>正数</strong>，就确认极性反了。</p>
+
+<p><strong>修正的正确位置</strong>（按优先级）：</p>
+
+<ol>
+<li><strong>首选</strong>：修 <code>Encoder_GetSpeed</code> 里的方向取反（3.4.2 第 4 步）——这是"物理事实"层面的修正；</li>
+<li>次选：修 <code>e = v_target - v</code> 里的符号；</li>
+<li><strong>不要</strong>：在 <code>Balance_Speed</code> 的返回值前加负号——这是补丁，会让速度环的积分项方向也变成"错的但看起来对"，埋下第 6.4 节积分饱和的隐患。</li>
+</ol>
+
+<h2>6.3 翻车点 ③：编码器计数方向与 PWM 方向不一致</h2>
+
+<p><strong>现象</strong>（这个最隐蔽）：</p>
+
+<ul>
+<li>车<strong>能站</strong>；</li>
+<li>速度环<strong>看起来在工作</strong>（车不漂了）；</li>
+<li>但一给速度指令，车<strong>反而越走越快</strong>，或者<strong>速度读数永远是 0</strong>，或者<strong>读数与直觉相反</strong>。</li>
+</ul>
+
+<p><strong>为什么隐蔽</strong>：因为在<strong>单环测试时这个问题不会暴露</strong>——直立环不关心速度方向，只要角度对就行。而到你接上速度环时，错误会以"极性"的形式出现，让你以为是别的问题。</p>
+
+<p><strong>先验证什么</strong>：<strong>"前进 PWM → 速度读数为正"</strong> 这一条。</p>
+
+<p><strong>怎么验证</strong>（悬空测试，不需要车会站）：</p>
+
+<table>
+<tr><th>步骤</th><th>操作</th><th>期望</th></tr>
+<tr><td>1</td><td>车架空，直接调用 <code>SetPWM(2000, 2000)</code></td><td>两个轮子朝"前进"方向转</td></tr>
+<tr><td>2</td><td>保持，串口打印 <code>v_left</code>, <code>v_right</code></td><td>两者都是<strong>正</strong></td></tr>
+<tr><td>3</td><td><code>SetPWM(-2000, -2000)</code></td><td>两个轮子反向；<code>v</code> 都是负</td></tr>
+<tr><td>4</td><td><code>SetPWM(2000, -2000)</code></td><td>左轮前进、右轮后退；<code>v_left &gt; 0</code>, <code>v_right &lt; 0</code></td></tr>
+</table>
+
+<p><strong>第 4 步是最关键的</strong>：它同时验证了方向控制和速度方向。<strong>很多"转向时车歪"的问题，在这一步就能暴露。</strong></p>
+
+<p><strong>如果某轮的符号错了</strong>：在 <code>Encoder_GetSpeed</code> 里单独取反那一轮的 <code>d</code>，并在注释里写明原因（<code>/* 该轮编码器A/B相接线与另一侧相反，故取反 */</code>）。<strong>不要改硬件接线</strong>，因为那会同时影响第 3.4.2 第 3 步的结论，需要重做整个符号链。</p>
+
+<h2>6.4 翻车点 ④：积分饱和</h2>
+
+<p><strong>现象</strong>：</p>
+
+<ul>
+<li>车被按住一段时间后，松手时<strong>猛冲</strong>；</li>
+<li>或者：车在<strong>斜坡上/地毯上</strong>站着时缓慢积累，一旦脱离就会冲出去；</li>
+<li>或者：车<strong>持续朝一个方向加速</strong>，但你能确认极性没问题。</li>
+</ul>
+
+<p><strong>为什么发生</strong>：积分项在误差持续存在时无界增长。<strong>只要误差存在的时间 &gt; <code>integral_max / (ki × e)</code>，积分就满。</strong></p>
+
+<p><strong>先验证什么</strong>：<strong>积分项的当前值</strong>，而不是输出。</p>
+
+<p><strong>怎么验证</strong>：</p>
+
+<pre class="code"><code>/* 在调试打印里加上积分项 */
+printf(&quot;spd_int=%f / %.3f\n&quot;, g_bal.speed.integral, SPEED_INTEG_MAX);</code></pre>
+
+<p><strong>三种典型场景</strong>：</p>
+
+<table>
+<tr><th>场景</th><th>积分表现</th><th>说明</th></tr>
+<tr><td>正常</td><td>在 ±50% 上限内波动</td><td>正常</td></tr>
+<tr><td>按住车 3 秒</td><td>长时间<strong>贴在上限</strong></td><td>一旦贴住，就说明饱和了</td></tr>
+<tr><td>松手瞬间</td><td>仍贴着上限，慢慢往下掉</td><td>输出饱和，车会猛冲</td></tr>
+</table>
+
+<p><strong>修正</strong>：</p>
+
+<ol>
+<li><strong>确认 <code>SPEED_INTEG_MAX</code> 存在且生效</strong>（4.3.3 的代码必须有那两行 if）；</li>
+<li><strong>如果上限已经很小（&lt; 0.05），但车还是猛冲</strong>，说明你的积分是<strong>在直立环里</strong>（直立环不应有 I 项）——检查 <code>Balance_Upright</code> 有没有误调 <code>PID_Calc</code>；</li>
+<li><strong>提高抗饱和能力（进阶）</strong>：当输出已经饱和时，停止积分累加（"条件积分"）：</li>
+</ol>
+
+<pre class="code"><code>/* 只有当输出未饱和，或误差方向会让输出退出饱和时，才累加积分 */
+if (out &lt; SPEED_OUT_MAX_DEG || e &lt; 0.0f) {
+    g_bal.speed.integral += ...;
+}</code></pre>
+
+<h2>6.5 翻车点 ⑤：中断周期过长导致抖动</h2>
+
+<p><strong>现象</strong>：</p>
+
+<ul>
+<li>车<strong>抖动能"听见"</strong>，不是随机抖动，而是<strong>有节律的</strong>嗡嗡声；</li>
+<li>抖动频率与某个固定频率相关（比如正好等于控制周期）；</li>
+<li>转接调试打印后，<strong>抖动加重</strong>；</li>
+<li>电池充电后、或换个电机后，抖动减轻或加重。</li>
+</ul>
+
+<p><strong>为什么发生</strong>：控制周期抖动 → <code>dt</code> 不恒定 → D 项（<code>Δθ/dt</code>）和 I 项（<code>e × dt</code>）的放大倍数在变 → 系统在不同"等效增益"之间跳变 → 表现为抖动。</p>
+
+<p><strong>先验证什么</strong>：<strong><code>dt</code> 的实测值</strong>，而不是控制参数。</p>
+
+<p><strong>怎么验证</strong>：</p>
+
+<pre class="code"><code>/* 在 5ms 中断里统计 dt */
+static uint32_t max_us = 0, min_us = 99999;
+uint32_t t0 = DWT-&gt;CYCCNT;   /* 或 micros() */
+/* ... 控制计算 ... */
+uint32_t t1 = DWT-&gt;CYCCNT;
+uint32_t us = (t1 - t0) / 72;   /* 72MHz */
+if (us &gt; max_us) max_us = us;
+if (us &lt; min_us) min_us = us;
+/* 每 1 秒打印一次 max_us, min_us */</code></pre>
+
+<p><strong>判据</strong>：</p>
+
+<table>
+<tr><th>max_us</th><th>说明</th></tr>
+<tr><td>&lt; 500 μs</td><td>正常（一个 5 ms 周期的 10% 以内）</td></tr>
+<tr><td>500~2000 μs</td><td>偏大，检查是否有阻塞调用</td></tr>
+<tr><td><strong>&gt; 2000 μs</strong></td><td><strong>危险</strong>，控制节拍已被严重挤占</td></tr>
+</table>
+
+<p><strong>常见原因（按发生概率排序）</strong>：</p>
+
+<table>
+<tr><th>原因</th><th>验证方法</th></tr>
+<tr><td><strong>在中断里做 I²C 读</strong>（<code>HAL_I2C_Mem_Read</code> 是阻塞的）</td><td>搜代码，确认中断回调里没有 I2C 调用；I2C 必须在主循环里</td></tr>
+<tr><td><strong>在中断里做串口打印</strong></td><td>每拍打印会吃掉 3 ms 以上（第 4.6 节）</td></tr>
+<tr><td><strong><code>MPU6050_CalibrateGyro()</code> 在中断里</strong></td><td><strong>你的工程当前就是这个错误</strong>（<code>encoder.c</code> 第 62 行），每次中断阻塞 1 秒</td></tr>
+<tr><td><strong>NVIC 优先级设错</strong>：TIM4 不是最高</td><td>在 CubeMX 里看 <code>TIM4_IRQn</code> 的抢占优先级应为 0</td></tr>
+<tr><td><strong><code>HAL_Delay()</code> 在中断里调用</strong></td><td><code>HAL_Delay</code> 依赖 SysTick，在中断里调用会死锁或严重阻塞</td></tr>
+<tr><td>编译优化等级是 <code>-O0</code></td><td>用 <code>-O2</code> 或 <code>-Os</code>，检查 <code>build_flags</code></td></tr>
+<tr><td>浮点运算过重（每个环都在用 <code>double</code>）</td><td>改用 <code>float</code>，C8T6 无 FPU，<code>double</code> 是软件模拟，慢 5~10 倍</td></tr>
+</table>
+
+<blockquote>
+<p><strong>关于最后一条</strong>：你的 <code>platformio.ini</code> 里已经加了 <code>-Wl,-u,_printf_float</code>（为了打印浮点）。这本身没问题，但<strong><code>printf</code> 里的 <code>%f</code> 在 C8T6 上是软件实现的，非常慢</strong>。调试阶段还能接受（100 ms 一次），但<strong>一旦控制节拍紧起来，<code>printf</code> 就是第一个要砍掉的</strong>。建议调试打印用定点整数（<code>(int)(x * 100)</code>），或者干脆用 VOFA+/匿名助手的二进制帧。</p>
+</blockquote>
+
+<h2>6.6 翻车点 ⑥：电池电压下降对参数的影响</h2>
+
+<p><strong>现象</strong>：</p>
+
+<ul>
+<li><strong>满电时调好的参数，跑 10 分钟后变差</strong>（抖动变大、站得更吃力）；</li>
+<li><strong>满电能站，低电一会儿就倒</strong>；</li>
+<li>现象是<strong>渐进</strong>的，不是突变的——这让人以为是"温漂"或"电池没电"。</li>
+</ul>
+
+<p><strong>为什么发生</strong>：直流电机的转速和转矩与电压成正比。</p>
+
+<pre class="code"><code>电机转速 ≈ K × 占空比 × V_battery
+电机转矩 ∝ 电流 ∝ (V_motor − V_反电动势) / R</code></pre>
+
+<p>同一组 PID 参数，输出的占空比是固定的，<strong>但实际产生的力矩随电压下降而下降</strong>。所以：</p>
+
+<ul>
+<li>满电 12.6 V（3 节 18650 串联满电）时，12% 占空比 → 1.5 V 有效 → 力矩足够；</li>
+<li>电量 9.9 V（3.3 V/节，接近放电截止）时，12% 占空比 → 1.2 V → 力矩降 20%；</li>
+<li>而车重不变、倾角不变，需要的力矩不变 → <strong>车站不住了</strong>。</li>
+</ul>
+
+<p><strong>先验证什么</strong>：<strong>电池电压</strong>，而不是参数。</p>
+
+<p><strong>怎么验证</strong>：</p>
+
+<table>
+<tr><th>步骤</th><th>操作</th></tr>
+<tr><td>1</td><td>用万用表（或 ADC）测电池电压，<strong>分别在满电和"调参时"各记一次</strong></td></tr>
+<tr><td>2</td><td>同一组参数，在<strong>两种电压</strong>下测试同一个动作（如"推一下看能否回位"）</td></tr>
+<tr><td>3</td><td>如果低电压下"站不住/回位慢"，确认是电压问题</td></tr>
+</table>
+
+<p><strong>修正策略</strong>（按实现难度）：</p>
+
+<table>
+<tr><th>策略</th><th>做法</th><th>说明</th></tr>
+<tr><td><strong>① 电压补偿（推荐）</strong></td><td><code>pwm_out = uθ × (V_nominal / V_measured)</code></td><td>让"实际有效PWM"保持不变，最容易实现</td></tr>
+<tr><td><strong>② 提高标定电压</strong></td><td>整定时用<strong>较低</strong>电压（如 10.8 V）标定，保证低电也够用</td><td>零成本，但满电时略"过冲"</td></tr>
+<tr><td><strong>③ 电池低压告警</strong></td><td>ADC 监测，低于 3.3 V/节时报警或减速</td><td>保护电池，也避免"低电翻车"</td></tr>
+<tr><td><strong>④ 定期重调</strong></td><td>每次更换电池/充电后重调</td><td>最不可靠，不推荐</td></tr>
+</table>
+
+<p><strong>电压补偿的具体实现</strong>：</p>
+
+<pre class="code"><code>#define V_NOMINAL   11.1f    /* 整定时使用的电压（3节×3.7V） */
+
+float vbat = ADC_ReadBatteryVoltage();   /* 分压后换算，V */
+
+/* 限制补偿范围，防止异常电压导致失控 */
+float comp = V_NOMINAL / vbat;
+if (comp &gt; 1.25f) comp = 1.25f;   /* 低于标定电压 20% 就不再补 */
+if (comp &lt; 0.85f) comp = 0.85f;
+
+float u_compensated = u_theta * comp;</code></pre>
+
+<blockquote>
+<p><strong>注意</strong>：电压补偿只应该作用于<strong>直立环的最终输出</strong>，<strong>不要作用于速度环的积分器</strong>——否则积分器会把电压补偿"学"进自己的累积量，一旦电压回升就会过冲。补偿是信号通路上的"增益修正"，不是控制律的一部分。</p>
+</blockquote>
+
+<h2>6.7 排查总表（一页速查）</h2>
+
+<table>
+<tr><th>#</th><th>翻车点</th><th>最可靠的判据</th><th>一句话修正</th></tr>
+<tr><td>1</td><td>角度符号反</td><td>车头下压 → <code>θ</code> 读数<strong>变大</strong></td><td>修 <code>atan2</code> 或传感器轴映射</td></tr>
+<tr><td>2</td><td>速度环极性反</td><td><code>v=+0.5</code> 时 <code>Δθ*</code> 应为<strong>负</strong></td><td>修编码器方向，不要加负号</td></tr>
+<tr><td>3</td><td>编码器方向≠PWM方向</td><td><code>SetPWM(±2000, ∓2000)</code> → <code>v_left&gt;0, v_right&lt;0</code></td><td>在 <code>Encoder_GetSpeed</code> 单独取反</td></tr>
+<tr><td>4</td><td>积分饱和</td><td>按住 3 秒后 <code>integral</code> 贴在上限</td><td>确认 <code>integral_max</code> 生效</td></tr>
+<tr><td>5</td><td>中断周期过长</td><td>中断内执行时间 <code>max_us &lt; 500</code></td><td>把 I²C/打印移出中断</td></tr>
+<tr><td>6</td><td>电池电压下降</td><td>满电/低电同参数对比</td><td>加电压补偿或按低电标定</td></tr>
+<tr><td>7</td><td>直立环误用 I 项</td><td>搜索 <code>Balance_Upright</code> 是否调用 <code>PID_Calc</code></td><td>直立环只 P + D</td></tr>
+<tr><td>8</td><td>左右轮映射反</td><td><code>SetPWM(1000,0)</code> 看哪个轮子转</td><td>修正 <code>SetPWM</code> 的通道映射</td></tr>
+<tr><td>9</td><td>转向差分同号</td><td>转向时车身<strong>不能歪</strong></td><td>检查 <code>uψ</code> 的 ± 号</td></tr>
+<tr><td>10</td><td><code>MPU6050</code> 系数错</td><td>静止时 <code>ω</code> 应在 ±0.5 °/s 内</td><td>量程与 131/65.5 配套（第 3 章）</td></tr>
+</table>
+
+<h2>6.8 自检问题</h2>
+
+<ol>
+<li>车能站，但一推就跑掉，越跑越快。你已经确认 ① 角度符号对、② 编码器方向对。请列出接下来最应该检查的两项，并说明各自的验证方法。（提示：速度环的输出通路、以及积分项。）</li>
+<li>你的车在满电（12.4 V）时能稳稳站立，跑了 15 分钟后发现它开始轻微点头、甚至倒下，用万用表测电压为 10.2 V。请说明：① 为什么这是可预期的；② 如果不想加电压补偿，应该怎么调整参数或标定条件，才能兼顾全电池周期的性能？</li>
+</ol>
+
+<hr class="sep"/>
+
+<h1>附录 A 全书符号约定汇总</h1>
+
+<table>
+<tr><th>符号</th><th>含义</th><th>正方向约定</th><th>单位</th></tr>
+<tr><td>θ</td><td>俯仰角（车体相对竖直的倾角）</td><td>车头向下 = 正</td><td>°</td></tr>
+<tr><td>θ*</td><td>期望平衡角 = 机械中值 + Δθ*</td><td>同上</td><td>°</td></tr>
+<tr><td>Δθ*</td><td>速度环输出的倾角修正</td><td>正值 = 让车更前倾 = 加速</td><td>°</td></tr>
+<tr><td>ω</td><td>俯仰角速度</td><td>θ 增大 = 正</td><td>°/s</td></tr>
+<tr><td>v</td><td>车速</td><td>前进 = 正</td><td>m/s</td></tr>
+<tr><td>uθ</td><td>直立环输出</td><td>正值 = 驱动轮向前</td><td>PWM 计数</td></tr>
+<tr><td>uψ</td><td>转向环输出</td><td>正值 = 右转</td><td>PWM 计数</td></tr>
+<tr><td><code>PWM_MAX</code></td><td>PWM 满量程</td><td>等于 TIM1 的 ARR+1</td><td>计数</td></tr>
+<tr><td>CPR0</td><td>电机轴编码器线数</td><td>—</td><td>脉冲/转</td></tr>
+<tr><td>ICPR</td><td>四倍频后每转计数</td><td>= 4 × CPR0</td><td>计数/转</td></tr>
+</table>
+
+<h1>附录 B 参数速查表（起点值，非"标准答案"）</h1>
+
+<blockquote>
+<p><strong>再次强调</strong>：下表是<strong>起点</strong>，不是"抄了就灵"。每个值后面都写了"从哪里来、怎么改"。你的车重、重心、电池、电机都不一样，必须按第 5 章的方法调整。</p>
+</blockquote>
+
+<table>
+<tr><th>参数</th><th>起点值</th><th>含义</th><th>调整依据</th></tr>
+<tr><td><code>PWM_MAX</code></td><td>7200</td><td>TIM1 ARR+1</td><td>ARR 改了就跟着改</td></tr>
+<tr><td><code>DEG_TO_PWM_GAIN</code></td><td>11.0</td><td>°→PWM</td><td>见 4.2.3 的占空比表</td></tr>
+<tr><td><code>upright.kp</code></td><td>900</td><td>直立 P</td><td>让 1° → 12.5% 占空比为起点</td></tr>
+<tr><td><code>upright.kd</code></td><td>开始 0，逐步加到能压振</td><td>直立 D</td><td>加到啸叫前，见 5.1.4</td></tr>
+<tr><td><code>ANGLE_TRIM_DEG</code></td><td>实测</td><td>机械中值</td><td>车真正水平时的 θ 读数</td></tr>
+<tr><td><code>speed.kp</code></td><td>从小加</td><td>速度 P</td><td>回零快但不过冲</td></tr>
+<tr><td><code>speed.ki</code></td><td>从 0 加</td><td>速度 I</td><td>能消除稳态误差即可</td></tr>
+<tr><td><code>SPEED_INTEG_MAX</code></td><td>0.10</td><td>积分限幅</td><td>≈ 0.3 × <code>SPEED_OUT_MAX_DEG</code></td></tr>
+<tr><td><code>SPEED_OUT_MAX_DEG</code></td><td>6.0</td><td>倾角修正上限</td><td>太大车会猛冲，太小速度环无力</td></tr>
+<tr><td><code>SPEED_ERR_TO_DEG</code></td><td>0.30</td><td>单位换算</td><td>1 m/s 误差 → 0.3°</td></tr>
+<tr><td><code>LPF_ALPHA_SPEED</code></td><td>0.061 (dt=10ms)</td><td>速度低通</td><td>fc≈1Hz，改周期要重算</td></tr>
+<tr><td><code>turn.kp</code></td><td>从小加</td><td>转向 P</td><td>能明显转向</td></tr>
+<tr><td><code>turn.kd</code></td><td>从小加</td><td>转向 D</td><td>抑制过摆</td></tr>
+<tr><td><code>TURN_MAX_PWM</code></td><td>2000</td><td>转向差分上限</td><td>不超过 <code>PWM_MAX</code> 的 30%</td></tr>
+</table>
+
+<hr class="sep"/>
+
+<h2>本书与你的工程的对应关系（附录 C）</h2>
+
+<p>下表把本书的代码骨架与你 <code>PHC</code> 工程里的现有文件对应起来，方便你"边读边改"：</p>
+
+<table>
+<tr><th>本书模块</th><th>对应文件</th><th>现状</th><th>需要做的事</th></tr>
+<tr><td>第 2 章 TIM1 PWM</td><td>（尚无）</td><td><code>.ioc</code> 无 TIM1</td><td>CubeMX 新增 TIM1 CH1(PA8)+CH4(PA11)</td></tr>
+<tr><td>第 2 章 TB6612 控制</td><td>（尚无）</td><td>无 GPIO 配置</td><td>新增 PB1~PB5 推挽输出</td></tr>
+<tr><td>第 2 章 编码器</td><td><code>Core/Src/encoder.c</code></td><td>有硬件计数 + <strong>多余的外部中断实现</strong></td><td>删除第 65 行后的外部中断部分；补 <code>#include "mpu6050.h"</code>；补缺少的 <code>}</code></td></tr>
+<tr><td>第 2 章 控制节拍</td><td><code>Core/Src/main.c</code> <code>MX_TIM4_Init</code></td><td>Period=99（10 ms）</td><td>先用 10 ms 调直立；稳定后改 49（5 ms）并同步改换算系数</td></tr>
+<tr><td>第 3 章 姿态融合</td><td><code>Core/Src/mpu6050.c</code></td><td>有互补滤波，但<strong>系数错、<code>return;</code> 错</strong></td><td>删除 <code>/65.5f</code>；<code>return;</code> → <code>return HAL_OK;</code>；校准移出中断</td></tr>
+<tr><td>第 3 章 校准</td><td><code>mpu6050.c</code> <code>MPU6050_CalibrateGyro</code></td><td>被 <code>encoder.c</code> 在 TIM4 中断里调用</td><td>从 <code>encoder.c</code> 第 62 行删除</td></tr>
+<tr><td>第 4 章 PID</td><td>（尚无）</td><td>—</td><td>新建 <code>pid.c</code> / <code>pid.h</code></td></tr>
+<tr><td>第 4 章 三环</td><td>（尚无）</td><td>—</td><td>新建 <code>balance.c</code> / <code>balance.h</code></td></tr>
+<tr><td>第 4 章 速度换算</td><td><code>encoder.c</code> 的 <code>encoder_*_speed_cps</code></td><td>单位是 counts/s</td><td>改造成 m/s（<code>Encoder_GetSpeed</code>）</td></tr>
+</table>
+
+<blockquote>
+<p><strong>建议的改造顺序</strong>（每一步都能独立验证，不要跳步）：</p>
+<p>1. 修 <code>encoder.c</code> 的结构错误，删掉外部中断部分 → <strong>能编译通过</strong>；</p>
+<p>2. 修 <code>mpu6050.c</code> 的系数和 <code>return;</code>，把校准移出中断 → <strong>串口能看到稳定的 θ 和 ω</strong>；</p>
+<p>3. 加 TIM1 PWM + 方向脚 → <strong>悬空测试 4 种组合，验证方向</strong>（3.4.2 第 3、4 步）；</p>
+<p>4. 加 <code>pid.c</code> + <code>balance.c</code>，先只跑直立环 → <strong>第 5 章第一阶段</strong>；</p>
+<p>5. 加速度环 → <strong>第二阶段</strong>；</p>
+<p>6. 加转向环 + 遥控 → <strong>第三阶段</strong>。</p>
+</blockquote>
+
+<hr class="sep"/>
+
+<h2>结语：这套方法能迁移到哪里</h2>
+
+<p>本章花了很多篇幅讲"为什么这么调"，而不是"调这几个值"。这些原则在同类系统里是通用的：</p>
+
+<ul>
+<li><strong>串级结构的整定顺序</strong>（先内后外）适用于任何有两个以上时间尺度的系统；</li>
+<li><strong>"极性先用定性推导、再用 30 秒实验确认"</strong> 的方法适用于所有闭环控制的调试；</li>
+<li><strong>积分限幅 + 输出限幅的双层保护</strong>适用于所有带执行器饱和的场合（电机、舵机、加热器）；</li>
+<li><strong>"中断里绝不做阻塞 I/O"</strong> 是所有实时控制系统的铁律。</li>
+</ul>
+
+<p><strong>当你下次遇到一个新的被控对象（比如四旋翼、云台、温控），先问自己三个问题</strong>：① 内环是什么，外环是什么？② 每一个符号的物理方向能否用一句话说清？③ 如果输出饱和了，会发生什么？—— 想清楚这三个，参数就只剩调多少的问题了。</p>
+
+</body>
+</html>

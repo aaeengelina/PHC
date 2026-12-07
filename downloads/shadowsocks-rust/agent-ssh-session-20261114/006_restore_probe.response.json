@@ -1,0 +1,8 @@
+{
+  "id": "006_restore_probe",
+  "exit_code": 0,
+  "bytes_received": 278,
+  "elapsed_seconds": 0.812675,
+  "bytes_per_second": 342.08,
+  "output": "RESTORED_MTU_PROBING=0\n=== Current TCP counters ===\nTcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails EstabResets CurrEstab InSegs OutSegs RetransSegs InErrs OutRsts InCsumErrors\nTcp: 1 200 120000 -1 1941 1979 144 413 28 423830 628653 27241 6 456 0\n\n"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "011_udp_bandwidth",
+  "exit_code": 0,
+  "bytes_received": 327,
+  "elapsed_seconds": 1.267253,
+  "bytes_per_second": 258.04,
+  "output": "State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                    \nUNCONN 0      0                  *:8388            *:*    users:((\"hysteria-codex-\",pid=74295,fd=3))\n2026-11-14T15:25:07Z\t\u001b[34mINFO\u001b[0m\tserver mode\n2026-11-14T15:25:07Z\t\u001b[34mINFO\u001b[0m\tserver up and running\t{\"listen\": \":8388\"}\n\n"
+}

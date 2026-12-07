@@ -1,0 +1,8 @@
+{
+  "id": "013_install_hysteria_service",
+  "exit_code": 0,
+  "bytes_received": 744,
+  "elapsed_seconds": 1.67327,
+  "bytes_per_second": 444.64,
+  "output": " * Caching service dependencies ... [ ok ]\n * Starting Hysteria2 ... [ ok ]\n * status: started\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                             \nUNCONN 0      0                  *:8388            *:*    users:((\"hysteria\",pid=74875,fd=3))\n * service hysteria added to runlevel default\n * status: started\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                             \nLISTEN 0      1024         0.0.0.0:8388      0.0.0.0:*    users:((\"ssserver\",pid=72001,fd=9))\n               total        used        free      shared  buff/cache   available\nMem:             366          21         231           0         113         345\nSwap:            366           0         366\n\n"
+}

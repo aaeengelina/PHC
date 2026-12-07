@@ -1,0 +1,10 @@
+{
+    "C_Cpp.errorSquiggles": "disabled",
+    "C_Cpp.default.compileCommands": [
+        "${workspaceFolder}/compile_commands.json"
+    ],
+    "C_Cpp.default.compilerPath": "${env:USERPROFILE}/.platformio/packages/toolchain-gccarmnoneeabi@1.70201.0/bin/arm-none-eabi-gcc.exe",
+    "C_Cpp.default.compilerArgs": ["-mthumb", "-mcpu=cortex-m3"],
+    "C_Cpp.default.intelliSenseMode": "windows-gcc-arm",
+    "vscode-serial-monitor.logFileDirectory": "C:\\Users\\Angelina\\Documents\\PlatformIO\\Projects wo\\PHC\\.pio\\serial-logs"
+}

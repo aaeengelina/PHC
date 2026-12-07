@@ -1,0 +1,8 @@
+{
+  "id": "001_diagnostics",
+  "exit_code": 0,
+  "bytes_received": 840,
+  "elapsed_seconds": 0.270477,
+  "bytes_per_second": 3105.63,
+  "output": "=== SSH forwarding ===\nallowtcpforwarding local\ndisableforwarding no\npermitopen any\n=== Shadowsocks service ===\n * status: started\n=== TCP settings ===\ntcp_congestion_control=cubic\ntcp_available_congestion_control=reno cubic\ntcp_rmem=4096\t131072\t6291456\ntcp_wmem=4096\t16384\t4194304\n=== Interfaces ===\n1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n20: eth0@if21: <BROADCAST,MULTICAST,UP,LOWER_UP,M-DOWN> mtu 1500 qdisc noqueue state UP qlen 1000\n    link/ether 00:16:3e:29:53:54 brd ff:ff:ff:ff:ff:ff\n=== Load ===\n0.14 0.10 0.16 2/295 2100108\n               total        used        free      shared  buff/cache   available\nMem:             366          14         270           0          81         351\nSwap:            366           0         366\n\n"
+}

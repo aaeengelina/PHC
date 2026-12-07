@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f3eb">
+  <title>始皇的北极巡游 · SVG 2D 动画</title>
+  <style>
+    :root { color-scheme: light; --ink: #283f43; --muted: #7c8988; --paper: #f4f3eb; --red: #b95742; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+    button, input { font: inherit; }
+    button { -webkit-tap-highlight-color: transparent; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #bd7955; outline-offset: 5px; }
+    .page { width: min(1320px, calc(100% - 80px)); margin: 0 auto; }
+    .masthead { display: flex; align-items: center; justify-content: space-between; padding: 29px 0 24px; border-bottom: 1px solid #d9ded5; }
+    .brand { display: flex; align-items: center; gap: 11px; font-size: 16px; font-weight: 700; letter-spacing: 3px; }
+    .brand svg { width: 29px; height: 29px; }
+    .edition { font-size: 10px; letter-spacing: 2.5px; color: #7b8783; }
+    .intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 31px 0 28px; }
+    .eyebrow { margin: 0 0 10px; color: var(--red); font-size: 10px; font-weight: 600; letter-spacing: 3px; }
+    h1 { margin: 0; font-family: "Noto Serif SC", "Songti SC", "SimSun", serif; font-size: clamp(31px, 3.6vw, 48px); font-weight: 600; letter-spacing: 5px; line-height: 1.4; }
+    h1 span { color: #839591; }
+    .intro-note { margin: 0 0 5px; color: #7d8985; font-size: 12px; line-height: 1.9; text-align: right; letter-spacing: 1px; }
+    .scene { --speed: 1; position: relative; overflow: hidden; isolation: isolate; border: 1px solid #cbd8d4; border-radius: 13px; background: #bfd5d5; box-shadow: 0 14px 40px #2d49450b; }
+    .scene-svg { display: block; width: 100%; height: auto; }
+    .scene-top { position: absolute; inset: 24px 28px auto; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; color: #426363; }
+    .scene-caption { display: flex; align-items: center; gap: 9px; font-size: 10px; letter-spacing: 2px; }
+    .live-dot { width: 5px; height: 5px; border-radius: 50%; background: #b7654b; box-shadow: 0 0 0 4px #b7654b12; }
+    .scene-stamp { width: 35px; border: 1px solid #ab5b4670; border-radius: 3px; padding: 5px; color: #aa5d48; font-family: "SimSun", serif; font-size: 14px; line-height: 1.25; text-align: center; }
+    .scene-bottom { position: absolute; inset: auto 28px 22px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+    .coordinates { color: #78918e; font-family: ui-monospace, monospace; font-size: 9px; letter-spacing: 1.6px; line-height: 1.8; }
+    .scene-quote { color: #788c85; font-family: "SimSun", serif; font-size: 13px; letter-spacing: 3px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 0 19px; border-bottom: 1px solid #d9ded5; }
+    .playback { display: flex; align-items: center; gap: 22px; }
+    .play-button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 110px; height: 39px; border: none; border-radius: 7px; color: #fffdf4; background: #2d4647; cursor: pointer; transition: background .2s, transform .2s; font-size: 12px; }
+    .play-button:hover { background: #46635f; transform: translateY(-1px); }
+    .play-button svg { width: 13px; height: 13px; fill: currentColor; }
+    .speed-control { display: flex; align-items: center; gap: 12px; color: #6e807a; font-size: 11px; }
+    .speed-control input { width: 90px; height: 4px; margin: 0; accent-color: #526d65; cursor: pointer; }
+    .speed-control output { width: 32px; color: #324e49; font-family: ui-monospace, monospace; font-size: 11px; }
+    .toolbar-end { display: flex; align-items: center; gap: 22px; }
+    .snow-button { display: flex; align-items: center; gap: 8px; padding: 8px 0; border: 0; background: transparent; color: #536f66; cursor: pointer; font-size: 11px; }
+    .snow-button svg { width: 16px; height: 16px; }
+    .toggle { position: relative; width: 27px; height: 15px; border-radius: 10px; background: #748e7d; transition: background .2s; }
+    .toggle::after { position: absolute; content: ""; width: 9px; height: 9px; top: 3px; left: 15px; border-radius: 50%; background: #fbfaf1; transition: left .2s; }
+    .snow-button[aria-pressed="false"] .toggle { background: #b9c3bb; }
+    .snow-button[aria-pressed="false"] .toggle::after { left: 3px; }
+    .keyboard-tip { color: #929d95; font-size: 10px; letter-spacing: 1px; }
+    kbd { padding: 3px 6px; border: 1px solid #d6ddd3; border-radius: 4px; font-family: inherit; font-size: 9px; }
+    footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0 25px; color: #95a096; font-size: 10px; letter-spacing: 1px; }
+    .footer-note { display: flex; align-items: center; gap: 7px; }
+    .footer-note::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: #a3b2a0; }
+
+    /* Every movement is SVG + CSS; one shared clock controls the whole scene. */
+    .scene-svg *, .scene-svg *::before, .scene-svg *::after { animation-play-state: running; }
+    .scene[data-paused="true"] .scene-svg * { animation-play-state: paused !important; }
+    .scene[data-snow="false"] .snowfall { visibility: hidden; }
+    .caravan { animation: caravan-bob calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .rider-bounce { animation: rider-bob calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .leg-a { animation: stride-a calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .leg-b { animation: stride-b calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .bear-head { transform-origin: 938px 473px; animation: head-bob calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .bear-eye { transform-box: fill-box; transform-origin: center; animation: blink calc(6.4s / var(--speed)) infinite; }
+    .cape { transform-origin: -32px -80px; animation: cape-wave calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .banner { transform-origin: 659px 225px; animation: banner-wave calc(2.6s / var(--speed)) ease-in-out infinite; }
+    .tassels { transform-origin: 770px 221px; animation: tassel-sway calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .beard { transform-origin: 13px -93px; animation: beard-sway calc(2.4s / var(--speed)) ease-in-out infinite; }
+    .reins { animation: reins-sway calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .snow-track { animation: track-scroll calc(28s / var(--speed)) linear infinite; }
+    .far-track { animation: track-scroll calc(100s / var(--speed)) linear infinite; }
+    .cloud-drift { animation: cloud-drift calc(22s / var(--speed)) ease-in-out infinite alternate; }
+    .cloud-drift-slow { animation: cloud-drift calc(31s / var(--speed)) ease-in-out infinite alternate-reverse; }
+    .ground-shadow { transform-origin: 786px 660px; animation: shadow-breathe calc(1.2s / var(--speed)) ease-in-out infinite; }
+    .snowflake { animation: snowfall calc(var(--fall) / var(--speed)) linear infinite; animation-delay: var(--delay); }
+    .breath { transform-origin: 1111px 475px; animation: breath calc(3.6s / var(--speed)) ease-out infinite; }
+    .breath.second { animation-delay: calc(-1.8s / var(--speed)); }
+    @keyframes caravan-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+    @keyframes rider-bob { 0%, 100% { transform: translateY(-1px) rotate(-.35deg); } 50% { transform: translateY(3px) rotate(.35deg); } }
+    @keyframes stride-a { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+    @keyframes stride-b { 0%, 100% { transform: rotate(14deg); } 50% { transform: rotate(-14deg); } }
+    @keyframes head-bob { 0%, 100% { transform: rotate(-1deg); } 50% { transform: rotate(1deg); } }
+    @keyframes blink { 0%, 43%, 47%, 100% { transform: scaleY(1); } 45% { transform: scaleY(.08); } }
+    @keyframes cape-wave { 0%, 100% { transform: skewY(-2deg); } 50% { transform: skewY(3deg); } }
+    @keyframes banner-wave { 0%, 100% { transform: skewY(-2deg) scaleX(1); } 50% { transform: skewY(3deg) scaleX(.95); } }
+    @keyframes tassel-sway { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+    @keyframes beard-sway { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(4deg); } }
+    @keyframes reins-sway { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(3px); } }
+    @keyframes track-scroll { from { transform: translateX(0); } to { transform: translateX(-1440px); } }
+    @keyframes cloud-drift { from { transform: translateX(-12px); } to { transform: translateX(20px); } }
+    @keyframes shadow-breathe { 0%, 100% { transform: scaleX(1); opacity: .25; } 50% { transform: scaleX(.96); opacity: .18; } }
+    @keyframes snowfall { from { transform: translate(0, -50px); } to { transform: translate(var(--drift), 830px); } }
+    @keyframes breath { 0% { opacity: 0; transform: translate(0, 0) scale(.5); } 20% { opacity: .55; } 100% { opacity: 0; transform: translate(83px, -14px) scale(1.9); } }
+    @media (max-width: 760px) {
+      .page { width: calc(100% - 32px); }
+      .masthead { padding: 22px 0 18px; }
+      .edition { font-size: 8px; letter-spacing: 1px; }
+      .brand { font-size: 14px; letter-spacing: 2px; }
+      .intro { display: block; padding: 23px 0; }
+      h1 { letter-spacing: 3px; }
+      .intro-note { margin: 10px 0 0; font-size: 10px; text-align: left; }
+      .intro-note br { display: none; }
+      .scene-svg { width: 145%; max-width: none; margin-left: -25%; }
+      .scene-top { inset: 16px 17px auto; }
+      .scene-caption { font-size: 8px; letter-spacing: 1px; }
+      .scene-stamp { width: 29px; font-size: 12px; padding: 3px; }
+      .scene-bottom { inset: auto 17px 16px; }
+      .coordinates { font-size: 7px; letter-spacing: .7px; }
+      .scene-quote { font-size: 10px; letter-spacing: 1px; }
+      .toolbar { gap: 12px; padding: 15px 0; }
+      .playback { gap: 13px; }
+      .play-button { min-width: 88px; height: 36px; font-size: 11px; }
+      .speed-control { gap: 7px; font-size: 10px; }
+      .speed-control input { width: 60px; }
+      .speed-control output { width: 27px; font-size: 10px; }
+      .keyboard-tip, .snow-label { display: none; }
+      .snow-button { gap: 6px; }
+      footer { font-size: 8px; letter-spacing: 0; align-items: flex-start; line-height: 1.7; }
+      footer > span:last-child { text-align: right; }
+    }
+    @media (max-width: 370px) { .speed-label { display: none; } .edition { max-width: 120px; text-align: right; line-height: 1.7; } }
+    @media (prefers-reduced-motion: reduce) { button, .toggle, .toggle::after { transition: none; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="masthead">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" stroke="#82938b"/><path d="m5 23 8-13 5 8 3-5 6 10H5Z" stroke="#3e5d55" stroke-width="1.4" stroke-linejoin="round"/><circle cx="23" cy="8" r="2" fill="#bc7156"/></svg>
+        <span>奇想绘卷</span>
+      </div>
+      <span class="edition">A LITTLE IMPOSSIBLE, A LITTLE WONDERFUL.</span>
+    </header>
+
+    <section class="intro" aria-labelledby="page-title">
+      <div><p class="eyebrow">THE IMAGINARY EXPEDITION / 001</p><h1 id="page-title">始皇的<span>北极巡游</span></h1></div>
+      <p class="intro-note">山河已在身后，风雪正在前方。<br>今日不理朝政，陪朕兜个风。</p>
+    </section>
+
+    <section class="scene" id="scene" data-paused="false" data-snow="true" aria-label="秦始皇骑北极熊的动画场景">
+      <div class="scene-top" aria-hidden="true"><div class="scene-caption"><i class="live-dot"></i>一帝 · 一熊 · 一路向北</div><div class="scene-stamp">北境<br>巡游</div></div>
+
+      <svg class="scene-svg" id="artwork" viewBox="0 0 1440 780" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="art-title art-desc">
+        <title id="art-title">秦始皇骑着北极熊，在风雪中悠然北巡</title>
+        <desc id="art-desc">原创二维矢量动画：身着玄色金纹帝服、头戴冕旒的秦始皇坐在白色北极熊背上。北极熊迈动四肢，红色秦旗和披风随风飘动，雪花落在青绿色的冰山与雪原之间。</desc>
+        <defs>
+          <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#b5d0d2"/><stop offset=".62" stop-color="#deebe2"/><stop offset="1" stop-color="#f5f2db"/></linearGradient>
+          <linearGradient id="mountain" x2="0" y2="1"><stop stop-color="#9ebcbe"/><stop offset="1" stop-color="#c4d7d1"/></linearGradient>
+          <linearGradient id="near-mountain" x2="0" y2="1"><stop stop-color="#7eaaa9"/><stop offset="1" stop-color="#b1ccc1"/></linearGradient>
+          <linearGradient id="snow-ground" x2="0" y2="1"><stop stop-color="#e4ede3"/><stop offset="1" stop-color="#f7f5e9"/></linearGradient>
+          <linearGradient id="bear-fur" x1=".2" y1="0" x2=".6" y2="1"><stop stop-color="#fffef0"/><stop offset=".65" stop-color="#f5f5e7"/><stop offset="1" stop-color="#dee7db"/></linearGradient>
+          <linearGradient id="bear-leg" x2="1" y2=".5"><stop stop-color="#dce6dc"/><stop offset="1" stop-color="#fbfbed"/></linearGradient>
+          <linearGradient id="robe" x2="1" y2="1"><stop stop-color="#3b514d"/><stop offset=".6" stop-color="#253a38"/><stop offset="1" stop-color="#192e30"/></linearGradient>
+          <linearGradient id="cape-red" x2="0" y2="1"><stop stop-color="#bb634d"/><stop offset="1" stop-color="#934a3d"/></linearGradient>
+          <linearGradient id="gold" x2="1" y2="1"><stop stop-color="#f1d99a"/><stop offset="1" stop-color="#ba9252"/></linearGradient>
+          <radialGradient id="sun-halo"><stop stop-color="#fcf2c6" stop-opacity=".65"/><stop offset="1" stop-color="#fcf2c6" stop-opacity="0"/></radialGradient>
+          <pattern id="paper-grain" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1" cy="3" r=".55" fill="#2c5b4f" opacity=".035"/><circle cx="5" cy="6" r=".4" fill="#fff" opacity=".18"/></pattern>
+          <g id="cloud"><path d="M0 25C4 11 20 7 32 13 43-9 78-5 86 15 108 7 126 17 128 29 153 25 164 34 166 38H-18C-17 29-8 25 0 25Z" fill="#f6f7e9" opacity=".65"/></g>
+          <g id="pine" stroke-linecap="round" stroke-linejoin="round"><path d="M0 3V64" stroke="#537b72" stroke-width="3"/><path d="m0 0-18 25h10l-18 20h14l-18 18H30L12 45h14L8 25h10Z" fill="#789b8b"/><path d="m0 0-18 25h13L-22 44h12L-25 60H1V0Z" fill="#a7c2af"/><path d="m0 0-13 18 12-4 8 4Z" fill="#e3ebdc"/></g>
+          <g id="ice-rock"><path d="m0 18 15-18 31 5 18 20-12 6-46-1Z" fill="#b9d4cc"/><path d="m15 0 5 18 26-13Z" fill="#f3f6e8"/><path d="m20 18 32 13 12-6-18-20Z" fill="#a2c7bf"/><path d="m0 18 20 0-5-18Z" fill="#dfece2"/></g>
+          <g id="ground-details" fill="none" stroke="#a6c0b3" stroke-width="2" stroke-linecap="round">
+            <path d="M80 695h19m9 0h5M205 629h22m-14 7h8M390 719h28m10 0h7M636 674h16m-7 6h7M831 725h23m9 0h5M1130 689h26m8 0h6M1310 640h20" opacity=".65"/>
+            <path d="m176 727-4-9m4 9 5-14m-5 14 9-4M1210 707l-3-10m3 10 6-14m-6 14 10-3" opacity=".7"/>
+            <use href="#ice-rock" transform="translate(318 633) scale(.6)" stroke="none"/>
+            <use href="#ice-rock" transform="translate(1293 716) scale(.9)" stroke="none"/>
+            <path d="M491 743q25-6 48 0M953 644q16-4 31 0" stroke="#d0dfd0"/>
+          </g>
+          <g id="distant-pines"><use href="#pine" transform="translate(60 540) scale(.64)"/><use href="#pine" transform="translate(92 550) scale(.46)"/><use href="#pine" transform="translate(1270 516) scale(.8)"/><use href="#pine" transform="translate(1305 540) scale(.52)"/><use href="#pine" transform="translate(1350 526) scale(.7)"/></g>
+          <g id="paw-near" stroke="#637f76" stroke-width="2.8" stroke-linejoin="round"><path d="M-26-12C-38 15-29 47-20 69L-21 102C-33 108-36 117-28 122L29 122C39 117 33 107 16 102L16 65C28 31 26 6 20-12Z" fill="url(#bear-leg)"/><path d="M-19 117v5M-5 116v6m14-6v6" fill="none" stroke="#8ba197" stroke-width="2"/><path d="M-24 14q-6 27 5 42" stroke="#fffef3" stroke-width="7" stroke-linecap="round" fill="none"/></g>
+          <g id="paw-far" stroke="#6b8980" stroke-width="2.5" stroke-linejoin="round"><path d="M-23-10C-32 18-23 48-14 69L-17 100C-32 108-33 116-24 120H28C38 113 27 105 15 102L17 62C30 29 25 3 18-10Z" fill="#c5d8cc"/><path d="M-15 115v5m14-5v5m13-5v5" stroke="#89a397" fill="none" stroke-width="2"/></g>
+        </defs>
+
+        <!-- Sky, sunlight and the distant Arctic landscape. -->
+        <path d="M0 0h1440v780H0Z" fill="url(#sky)"/>
+        <circle cx="327" cy="217" r="157" fill="url(#sun-halo)"/>
+        <circle cx="327" cy="217" r="65" fill="#f7e8b8"/>
+        <circle cx="327" cy="217" r="79" stroke="#f8edc9" stroke-width="1" opacity=".55" fill="none"/>
+        <g class="cloud-drift"><use href="#cloud" transform="translate(87 150) scale(.9)"/><use href="#cloud" transform="translate(1016 112) scale(1.15)"/></g>
+        <g class="cloud-drift-slow"><use href="#cloud" transform="translate(445 92) scale(.65)"/><use href="#cloud" transform="translate(1187 245) scale(.75)"/></g>
+        <g fill="none" stroke="#759996" stroke-width="2" stroke-linecap="round" opacity=".7"><path d="M453 224q9-8 18 0 8-8 16-2"/><path d="M488 206q6-6 12 0 6-6 12-2"/></g>
+
+        <path d="M0 427 105 338 177 385 305 269 410 382 515 305 666 446 784 342 914 430 1067 280 1162 391 1292 320 1440 424V606H0Z" fill="#b8cecb"/>
+        <path d="m177 385 128-116 105 113-51-22-26-43-30 25-20-19-61 57Z" fill="#e9efe2"/>
+        <path d="m515 305-67 75 48-20 24 14 22-10 33 15Z" fill="#dfeae0"/>
+        <path d="m1067 280-99 115 53-23 28-42 28 20 15-6 70 47Z" fill="#e8eee0"/>
+        <path d="M0 494 119 401 204 459 348 340 469 483 588 389 706 488 823 420 955 502 1096 364 1209 465 1315 385 1440 478V622H0Z" fill="url(#mountain)"/>
+        <path d="m348 340-91 84 62-25 29 11 23-18 55 40Z" fill="#f0f1df"/>
+        <path d="m1096 364-69 67 46-20 25 9 21-12 43 20Z" fill="#dfe9dc"/>
+        <path d="M0 548 152 479 256 528 395 441 511 552 684 460 810 546 973 452 1095 551 1258 446 1440 540V646H0Z" fill="url(#near-mountain)"/>
+        <path d="m395 441-61 39 49-6 16 13 17-6 32 9Z" fill="#dce8d9"/>
+        <path d="m973 452-68 48 49-12 18 7 22-10 34 14Z" fill="#d4e4d5"/>
+        <path d="M0 568Q151 534 279 565T550 563T831 575T1110 559T1440 569V680H0Z" fill="#c3d8c7"/>
+        <g class="far-track" opacity=".8"><use href="#distant-pines"/><use href="#distant-pines" x="1440"/></g>
+        <!-- The tiny red pavilion is a fanciful echo of the emperor's homeland. -->
+        <g transform="translate(233 530)" opacity=".72"><path d="M-25 4h50v33h-50Z" fill="#b1bfa6"/><path d="M-17 7v29M17 7v29M-3 12v25" stroke="#9c795d" stroke-width="4"/><path d="M-38 4Q-18 1-12-12H12Q18 1 38 4Z" fill="#657f72"/><path d="M-42 3q23 3 42 0 19 3 42 0" fill="none" stroke="#e0e6d2" stroke-width="3"/><path d="M-28 37h56" stroke="#9fae94" stroke-width="5"/></g>
+        <path d="M0 604Q170 564 355 596T689 600T1030 596T1440 591V780H0Z" fill="url(#snow-ground)"/>
+        <path d="M0 641Q196 607 358 634T729 644T1052 629T1440 636" fill="none" stroke="#f9faed" stroke-width="3" opacity=".8"/>
+        <path d="M0 744Q199 691 453 731T898 720T1440 725V780H0Z" fill="#f4f4e6"/>
+        <g class="snow-track"><use href="#ground-details"/><use href="#ground-details" x="1440"/></g>
+        <g class="snowfall" id="snow-back" aria-hidden="true"></g>
+
+        <ellipse class="ground-shadow" cx="786" cy="660" rx="296" ry="18" fill="#5a8171" opacity=".25"/>
+
+        <!-- Four articulated paws use alternating walk cycles. -->
+        <g class="caravan">
+          <g transform="translate(627 532)"><g class="leg-b"><use href="#paw-far"/></g></g>
+          <g transform="translate(907 530)"><g class="leg-a"><use href="#paw-far"/></g></g>
+          <path d="M506 510q-46-35-47-1-1 22 34 27" fill="#e1e9da" stroke="#637f76" stroke-width="3"/>
+
+          <!-- Bear body: ivory fur, rounded shoulder and a little winter belly. -->
+          <path d="M489 514C478 479 510 447 567 442 617 428 681 438 730 438 789 426 840 434 875 444 893 414 928 401 961 417 992 432 1005 477 990 512 977 544 941 558 910 563 845 593 808 599 738 591 694 600 651 589 615 580 566 585 509 562 489 537Z" fill="url(#bear-fur)" stroke="#637f76" stroke-width="3.2" stroke-linejoin="round"/>
+          <path d="M514 535c42 36 71 30 111 33 57 4 71 26 122 15 61 8 100-4 138-21" fill="none" stroke="#d7e2d3" stroke-width="11" stroke-linecap="round"/>
+          <path d="M519 477q26-20 54-20m-50 29 16-5M799 456q32-8 58 2" fill="none" stroke="#fffef3" stroke-width="6" stroke-linecap="round"/>
+          <path d="m542 516 6-8 6 8m248 41 6 7 6-7m-133-91 6-6 6 6" fill="none" stroke="#d1dfd0" stroke-width="2" stroke-linecap="round"/>
+
+          <g transform="translate(582 535)"><g class="leg-a"><use href="#paw-near"/></g></g>
+          <g transform="translate(935 531)"><g class="leg-b"><use href="#paw-near"/></g></g>
+          <path d="M564 521q-16 18-10 38m368-39q-16 16-10 34" fill="none" stroke="#f9f9ec" stroke-width="9" stroke-linecap="round"/>
+
+          <!-- A small, curious head and warm puffs in the cold air. -->
+          <g class="bear-head">
+            <path d="M947 429C943 405 956 392 971 400 982 405 983 420 979 431" fill="#f2f3e3" stroke="#637f76" stroke-width="3"/>
+            <path d="M958 421q-2-17 8-13 9 3 6 16" fill="#b5c7b9"/>
+            <path d="M928 454C930 425 961 414 990 419 1020 423 1036 444 1060 453L1096 459C1119 462 1125 477 1115 490 1101 512 1057 523 1019 511 986 526 948 511 940 488" fill="url(#bear-fur)" stroke="#637f76" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M947 449q-17-23-31-9-14 16 0 32" fill="#fcfbed" stroke="#637f76" stroke-width="3"/>
+            <path d="M928 456q-7-12-12-5" stroke="#c6d3c3" stroke-width="6" stroke-linecap="round"/>
+            <ellipse cx="1053" cy="486" rx="17" ry="8" fill="#e9d9c6" opacity=".65"/>
+            <path d="M1095 460q21 0 24 10c-3 11-15 15-25 7-5-5-5-12 1-17Z" fill="#2b4643"/>
+            <path d="m1099 466 8 1" stroke="#82968a" stroke-width="2" stroke-linecap="round"/>
+            <g class="bear-eye"><ellipse cx="1042" cy="457" rx="4.6" ry="5.5" fill="#2c4541"/><circle cx="1043.3" cy="455.5" r="1.25" fill="#fffdf0"/></g>
+            <path d="M1033 445q8-4 15 1" fill="none" stroke="#a3b6a5" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M1110 484q-10 14-30 11" fill="none" stroke="#637f76" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="m977 485 7 5 4-8m-19 10 7 4" fill="none" stroke="#b6c8b8" stroke-width="2" stroke-linecap="round"/>
+            <g fill="#fffef3"><ellipse class="breath" cx="1130" cy="481" rx="17" ry="7"/><ellipse class="breath second" cx="1128" cy="482" rx="12" ry="6"/></g>
+          </g>
+
+          <!-- Embroidered saddle and a bronze stirrup. -->
+          <path d="M669 439Q727 417 822 442L851 502Q785 530 683 499Z" fill="#ad5b46" stroke="#6e614c" stroke-width="3"/>
+          <path d="M679 446q61-20 132 3l26 46q-70 23-143-2Z" fill="none" stroke="#d9b779" stroke-width="2.5"/>
+          <path d="m709 478 15-14 15 14-15 14Zm59 4 15-14 15 14-15 14Z" fill="none" stroke="#ddb97b" stroke-width="2"/>
+          <path d="M687 500v12m16-8v12m16-9v12m16-10v12m17-10v12m17-9v12m17-10v12m17-10v10m16-13v9m15-14v9" stroke="#d0a96a" stroke-width="3" stroke-linecap="round"/>
+          <path d="M814 459v64q-19 19-34 0v-9" stroke="#a88a54" stroke-width="4" fill="none"/>
+
+          <!-- Qin standard, with a gently moving cloth. -->
+          <path d="m654 438 8-236" stroke="#5e6e55" stroke-width="5" stroke-linecap="round"/>
+          <path d="m662 199-6 13 6 6 7-6Z" fill="url(#gold)"/>
+          <g class="banner"><path d="M659 226C622 213 599 238 550 222L566 250 549 283C590 297 621 272 657 286Z" fill="#b65c47" stroke="#925440" stroke-width="2"/><path d="M652 232c-31-9-57 10-88-1m85 46c-31-8-56 12-87 1" fill="none" stroke="#e0b87b" stroke-width="2"/><text x="605" y="269" fill="#f1dab0" font-size="35" font-family="SimSun, Songti SC, serif" text-anchor="middle">秦</text><path d="m551 222-18-2m15 64-18 4" stroke="#bc7352" stroke-width="3" stroke-linecap="round"/></g>
+
+          <!-- The emperor: black and gold robes, red cape, crown and bead curtains. -->
+          <g transform="translate(760 391)">
+            <g class="rider-bounce">
+              <g class="cape"><path d="M-31-92C-86-87-113-35-155-43-170-46-180-52-191-49-168-22-181-13-209-7-172 13-138 11-116-4-131 24-151 35-178 35-139 61-99 32-80 20-77 48-95 65-120 79-65 91-28 39-12 6Z" fill="url(#cape-red)" stroke="#8b5142" stroke-width="2.5" stroke-linejoin="round"/><path d="M-45-75c-50 4-59 65-112 51m117-42c-41 36-38 83-94 114m94-96c-20 52-20 79-52 104" fill="none" stroke="#d28760" stroke-width="2" opacity=".6"/><path d="M-184-41q23 20 52 5m-66 34q31 13 61 0m-30 42q34 11 61-9" fill="none" stroke="#dcb17b" stroke-width="2"/></g>
+              <!-- Sheathed ceremonial sword. -->
+              <g transform="rotate(22 -59 21)"><path d="M-66-10h12v101l-6 13-6-13Z" fill="#3d5651" stroke="#b59659" stroke-width="2"/><path d="M-60-38v27m-16 0h32" stroke="#c7a568" stroke-width="6" stroke-linecap="round"/><path d="M-63-33h6m-6 7h6m-6 7h6m-3 47v52" stroke="#e6cc89" stroke-width="2"/></g>
+              <path d="M-39-91C-10-105 24-102 47-83L67-23 80 58Q32 80-28 67L-72 36-57-21Z" fill="url(#robe)" stroke="#233d39" stroke-width="3"/>
+              <path d="M-41-87-14-63 6-39 28-76 41-88" fill="none" stroke="url(#gold)" stroke-width="7" stroke-linejoin="round"/>
+              <path d="m-30-93 15 30 23-5 19-24" fill="#f0e2bc"/>
+              <path d="m-23-91 14 21 19 17 14-29" fill="#ac5b43"/>
+              <path d="M-40-82q-25 17-34 47l-7 26 36 17 25-34" fill="#324a44" stroke="#233d39" stroke-width="3"/>
+              <path d="m-76-14 35 15-5 13-35-16Z" fill="#c6a668"/>
+              <path d="M-61 3q9-5 14 2l5 13-13 7-12-14Z" fill="#e5ba89" stroke="#966c4c" stroke-width="2"/>
+              <path d="M39-83q26 5 42 25l25 13-18 30-35-13-22-18" fill="#324a44" stroke="#233d39" stroke-width="3" stroke-linejoin="round"/>
+              <path d="m91-50 16 6-15 30-14-7Z" fill="#c6a668"/>
+              <path d="M101-43q13-9 19-1l8 8-2 12-15 3-14-9Z" fill="#e5ba89" stroke="#966c4c" stroke-width="2"/>
+              <path d="m115-37 8 3m-12 2 10 3" fill="none" stroke="#b88e66" stroke-width="1.5" stroke-linecap="round"/>
+              <path d="m-43 8 82-1 4 17-88 5Z" fill="#c5a466" stroke="#8c774e" stroke-width="2"/>
+              <rect x="-10" y="8" width="24" height="17" rx="3" fill="#e5cd8c" stroke="#a78b4d" stroke-width="2"/>
+              <path d="m-4 16 6-4 6 4-6 4Z" fill="#6e8c76"/>
+              <path d="M-39 29q9 21 20 39l75 10 7-20-49-20-8-11" fill="#233a36" stroke="#1d332f" stroke-width="2.5"/>
+              <path d="m16 38 40 20-6 12m-76-33 10 20" fill="none" stroke="#b79c62" stroke-width="2"/>
+              <path d="M51 61q12-1 16 9l-2 12q-15 9-37-1l-1-9 21 1Z" fill="#20342f" stroke="#142c2b" stroke-width="2.5"/>
+              <path d="m31 82 32 1" stroke="#b79c62" stroke-width="2"/>
+              <!-- Small stylized gold dragon embroidery. -->
+              <g fill="none" stroke="#c4a568" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M-11-19c-21-10-19-30-5-31 12 0 9 15-2 13-12-2-12-15 0-24l10 1 1 7 8 3-6 4m-11-16-4-8m9 7 5-8m-11 26c0 15 23 12 22 25-2 11-24 9-20-3 3-6 11-3 9 2"/><path d="m-22-33-10 3-3 6m34-3 8-2 5 6M-9-3l-5 8m9-64 5 1"/></g>
+              <path d="M43 32 61 54m-99-22 15 22" stroke="#b99f66" stroke-width="2"/>
+
+              <!-- Face and imperial headdress. -->
+              <path d="M-23-137C-28-160-13-173 10-170 40-171 49-148 42-124L34-100 3-91-21-112Z" fill="#263934" stroke="#1e302d" stroke-width="2.5"/>
+              <path d="M-14-147q20-14 43 0l5 24 10 13-10 5-3 15q-19 13-37-2l-10-27Z" fill="#e6bc8c" stroke="#956e50" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M-12-125c-16-11-20 9-6 15l8 1" fill="#e1b283" stroke="#956e50" stroke-width="2"/>
+              <path d="m-15-121-1 6" fill="none" stroke="#b1845f" stroke-width="2"/>
+              <path d="M-3-133q9-5 17-1m10-1 9 3" stroke="#354238" stroke-width="4" stroke-linecap="round"/>
+              <path d="m1-125 10 1m14-1h7" stroke="#273d34" stroke-width="2.5" stroke-linecap="round"/>
+              <path d="m21-124-2 14 6 1" fill="none" stroke="#b78c65" stroke-width="1.8" stroke-linecap="round"/>
+              <path d="M17-106q-8-6-17 0l-10 10q16 1 27-4 9 6 19 3l-7-9Z" fill="#2e3b32"/>
+              <g class="beard"><path d="M-3-98q15 6 29 0l7 17-7 23-9 13-4-14-9 8-7-24Z" fill="#273b33"/><path d="m7-88 4 29m7-29 2 29" fill="none" stroke="#576348" stroke-width="1.2" stroke-linecap="round"/></g>
+              <path d="M-23-153q-2-17 10-24 19-11 42 1l10 24Z" fill="#253c35" stroke="#1e322d" stroke-width="2"/>
+              <path d="M-21-156h58" stroke="#c2a160" stroke-width="5"/>
+              <path d="m-47-188 93-4 16 13-98 6Z" fill="#30463e" stroke="#1f352f" stroke-width="3" stroke-linejoin="round"/>
+              <path d="m-36-173 98-6v6l-98 5Z" fill="#c5a66b"/>
+              <path d="m-37-184 81-4" stroke="#6a7760" stroke-width="2"/>
+            </g>
+          </g>
+
+          <g class="tassels" fill="#e8ce8a" stroke="#ab925d" stroke-width="1.2">
+            <path d="m728 221 1 44m14-45 1 39m14-40 2 35m48-38 2 45m12-45 3 41m10-42 4 34" fill="none"/>
+            <g stroke="none"><circle cx="729" cy="237" r="2.7"/><circle cx="729" cy="250" r="2.7"/><circle cx="729" cy="265" r="3.3"/><circle cx="744" cy="233" r="2.5"/><circle cx="744" cy="246" r="2.5"/><circle cx="744" cy="259" r="3"/><circle cx="759" cy="231" r="2.3"/><circle cx="760" cy="242" r="2.3"/><circle cx="760" cy="254" r="2.8"/><circle cx="809" cy="232" r="2.6"/><circle cx="810" cy="246" r="2.6"/><circle cx="810" cy="261" r="3.2"/><circle cx="823" cy="230" r="2.5"/><circle cx="824" cy="243" r="2.5"/><circle cx="825" cy="257" r="3"/><circle cx="836" cy="227" r="2.4"/><circle cx="837" cy="238" r="2.4"/><circle cx="838" cy="249" r="2.8"/></g>
+          </g>
+          <g class="reins" fill="none" stroke-linecap="round"><path d="M884 361Q928 390 986 442L1006 493" stroke="#5a6851" stroke-width="3"/><path d="M882 369Q929 433 1018 492" stroke="#a49263" stroke-width="2.5"/><path d="m988 442-6 25 22 28 15-3" stroke="#917b4e" stroke-width="3"/></g>
+        </g>
+
+        <g class="snowfall" id="snow-front" aria-hidden="true"></g>
+        <path d="M0 0h1440v780H0Z" fill="url(#paper-grain)" pointer-events="none"/>
+        <g fill="none" stroke="#678c7c" stroke-width="1.4" opacity=".55" transform="translate(1310 632)"><circle r="24"/><path d="M0-33v66M-33 0h66m-8-25-50 50m0-50 50 50" opacity=".3"/><path d="m0-20-6 20 6-4 6 4Z" fill="#678c7c" stroke="none"/><path d="m0 20-6-20 6 4 6-4Z" stroke-width="1"/><text y="-39" fill="#678c7c" stroke="none" font-size="10" text-anchor="middle" font-family="Georgia, serif">N</text></g>
+      </svg>
+
+      <div class="scene-bottom" aria-hidden="true"><div class="coordinates">SOMEWHERE BEYOND THE GREAT WALL<br>往北，再往北一点。</div><div class="scene-quote">「这坐骑，甚合朕意。」</div></div>
+    </section>
+
+    <div class="toolbar" role="group" aria-label="动画播放控制">
+      <div class="playback">
+        <button type="button" class="play-button" id="play-button" aria-controls="artwork" aria-label="暂停动画">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path id="play-icon" d="M4 2h3v12H4zM10 2h3v12h-3z"/></svg><span id="play-label">暂停片刻</span>
+        </button>
+        <label class="speed-control"><span class="speed-label">巡游速度</span><input id="speed" type="range" min="0.5" max="2" step="0.25" value="1" aria-label="巡游速度" aria-valuetext="1 倍速"><output for="speed" id="speed-value">1×</output></label>
+      </div>
+      <div class="toolbar-end">
+        <button type="button" class="snow-button" id="snow-button" aria-pressed="true" aria-label="显示飘雪" aria-controls="snow-back snow-front"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><path d="M10 2v16M3 6l14 8M3 14l14-8M7 3l3 3 3-3M7 17l3-3 3 3M3 9l4-1-1-4m8 12-1-4 4-1M3 11l4 1-1 4m8-12-1 4 4 1"/></svg><span class="snow-label">漫天飞雪</span><span class="toggle" aria-hidden="true"></span></button>
+        <span class="keyboard-tip"><kbd>SPACE</kbd> 暂停 / 继续</span>
+      </div>
+    </div>
+    <footer><span class="footer-note">一段穿越想象，纯属可爱。</span><span>纯 SVG 绘制 · 无外部依赖 · 离线也能巡游</span></footer>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+      const scene = document.getElementById('scene');
+      const playButton = document.getElementById('play-button');
+      const playLabel = document.getElementById('play-label');
+      const playIcon = document.getElementById('play-icon');
+      const speed = document.getElementById('speed');
+      const speedValue = document.getElementById('speed-value');
+      const snowButton = document.getElementById('snow-button');
+      const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const NS = 'http://www.w3.org/2000/svg';
+      let paused = motionPreference.matches;
+
+      function setPaused(value) {
+        paused = value;
+        scene.dataset.paused = String(paused);
+        playLabel.textContent = paused ? '继续巡游' : '暂停片刻';
+        playButton.setAttribute('aria-label', paused ? '播放动画' : '暂停动画');
+        playIcon.setAttribute('d', paused ? 'M4 2.2 13 8 4 13.8Z' : 'M4 2h3v12H4zM10 2h3v12h-3z');
+      }
+
+      // Seeded snow positions keep the composition stable on each opening.
+      let seed = 221;
+      function random() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+      function addSnow(id, count, foreground) {
+        const layer = document.getElementById(id);
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < count; i++) {
+          const flake = document.createElementNS(NS, 'circle');
+          const duration = 9 + random() * 12;
+          flake.setAttribute('cx', String(80 + random() * 1530));
+          flake.setAttribute('cy', '0');
+          flake.setAttribute('r', String(foreground ? 1.5 + random() * 2.1 : .9 + random() * 1.5));
+          flake.setAttribute('fill', '#fffef2');
+          flake.setAttribute('opacity', String(foreground ? .65 : .4));
+          flake.setAttribute('class', 'snowflake');
+          flake.style.setProperty('--fall', `${duration}s`);
+          flake.style.setProperty('--delay', `${-random() * duration}s`);
+          flake.style.setProperty('--drift', `${-90 - random() * 100}px`);
+          fragment.appendChild(flake);
+        }
+        layer.appendChild(fragment);
+      }
+      addSnow('snow-back', 30, false);
+      addSnow('snow-front', 24, true);
+      setPaused(paused);
+
+      playButton.addEventListener('click', () => setPaused(!paused));
+      document.addEventListener('keydown', (event) => {
+        if (event.code !== 'Space' || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest('button, input, select, textarea, a, [contenteditable="true"]')) return;
+        event.preventDefault();
+        setPaused(!paused);
+      });
+      speed.addEventListener('input', () => {
+        const value = Number(speed.value);
+        scene.style.setProperty('--speed', String(value));
+        speedValue.value = `${value}×`;
+        speed.setAttribute('aria-valuetext', `${value} 倍速`);
+      });
+      snowButton.addEventListener('click', () => {
+        const enabled = scene.dataset.snow !== 'true';
+        scene.dataset.snow = String(enabled);
+        snowButton.setAttribute('aria-pressed', String(enabled));
+      });
+      motionPreference.addEventListener('change', (event) => setPaused(event.matches));
+    })();
+  </script>
+</body>
+</html>

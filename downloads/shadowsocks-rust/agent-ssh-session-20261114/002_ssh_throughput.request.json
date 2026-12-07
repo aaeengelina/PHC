@@ -1,0 +1,6 @@
+{
+  "id": "002_ssh_throughput",
+  "kind": "throughput",
+  "timeout": 120,
+  "command": "head -c 524288 /dev/zero | base64"
+}

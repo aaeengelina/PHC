@@ -1,0 +1,6 @@
+{
+  "id": "001_diagnostics",
+  "kind": "text",
+  "timeout": 30,
+  "command": "printf '=== SSH forwarding ===\\n'; /usr/sbin/sshd -T | grep -E '^(allowtcpforwarding|disableforwarding|permitopen) '; printf '=== Shadowsocks service ===\\n'; rc-service shadowsocks status; printf '=== TCP settings ===\\n'; for setting in tcp_congestion_control tcp_available_congestion_control tcp_rmem tcp_wmem; do printf '%s=' \"$setting\"; cat \"/proc/sys/net/ipv4/$setting\"; done; printf '=== Interfaces ===\\n'; ip link show; printf '=== Load ===\\n'; cat /proc/loadavg; free -m"
+}

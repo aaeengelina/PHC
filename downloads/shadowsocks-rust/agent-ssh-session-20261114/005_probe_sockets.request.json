@@ -1,0 +1,6 @@
+{
+  "id": "005_probe_sockets",
+  "kind": "text",
+  "timeout": 20,
+  "command": "sleep 6; printf '=== Packet-size test sockets ===\\n'; ss -tin '( sport = :8388 )' | head -n 50; printf '=== Server load ===\\n'; cat /proc/loadavg; printf '=== MTU probe state ===\\n'; cat /proc/sys/net/ipv4/tcp_mtu_probing"
+}

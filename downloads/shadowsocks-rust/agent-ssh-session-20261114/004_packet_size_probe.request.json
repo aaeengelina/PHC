@@ -1,0 +1,6 @@
+{
+  "id": "004_packet_size_probe",
+  "kind": "text",
+  "timeout": 20,
+  "command": "setting=/proc/sys/net/ipv4/tcp_mtu_probing\nprevious=$(cat \"$setting\")\nprintf 'ORIGINAL_MTU_PROBING=%s\\n' \"$previous\"\nprintf '%s\\n' \"$previous\" > /run/codex-mtu-probing-before\nif printf '2\\n' > \"$setting\"; then\n  nohup /bin/sh -c 'sleep 90; cat /run/codex-mtu-probing-before > /proc/sys/net/ipv4/tcp_mtu_probing' </dev/null >/dev/null 2>&1 &\n  printf 'CURRENT_MTU_PROBING='; cat \"$setting\"\n  printf 'BASE_MSS='; cat /proc/sys/net/ipv4/tcp_base_mss\nelse\n  printf 'MTU_PROBING_CHANGE_NOT_PERMITTED\\n'\n  exit 1\nfi"
+}

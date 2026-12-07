@@ -1,0 +1,8 @@
+{
+  "id": "009_udp_status",
+  "exit_code": 0,
+  "bytes_received": 488,
+  "elapsed_seconds": 0.194202,
+  "bytes_per_second": 2512.84,
+  "output": "Sat Nov 14 15:21:34 UTC 2026\n/usr/local/bin/hysteria-codex-test-2.13.0\nState  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                    \nUNCONN 0      0                  *:8388            *:*    users:((\"hysteria-codex-\",pid=72007,fd=3))\n2026-11-14T15:12:52Z\t\u001b[34mINFO\u001b[0m\tserver mode\n2026-11-14T15:12:52Z\t\u001b[34mINFO\u001b[0m\tserver up and running\t{\"listen\": \":8388\"}\nallowtcpforwarding local\ndisableforwarding no\npermitopen any\nnet.ipv4.tcp_mtu_probing = 0\n\n"
+}

@@ -1,0 +1,8 @@
+{
+  "id": "012_service_inspect",
+  "exit_code": 0,
+  "bytes_received": 904,
+  "elapsed_seconds": 1.793945,
+  "bytes_per_second": 503.92,
+  "output": "#!/sbin/openrc-run\nname=\"Shadowsocks\"\nsupervisor=\"supervise-daemon\"\ncommand=\"/root/shadowsocks-rust/ssserver\"\ncommand_args=\"-c /etc/shadowsocks-rust/config.json\"\nrespawn_delay=5\nrespawn_max=5\nrespawn_period=60\noutput_log=\"/var/log/shadowsocks.log\"\nerror_log=\"/var/log/shadowsocks.log\"\n\ndepend() {\n    after networking\n}\n#!/bin/sh\nsleep 600\nif [ ! -f /run/codex-hysteria-test-completed ]; then\n  test_pid=$(cat /run/codex-hysteria-test.pid 2>/dev/null)\n  if [ -n \"$test_pid\" ] && [ \"$(readlink /proc/$test_pid/exe 2>/dev/null)\" = /usr/local/bin/hysteria-codex-test-2.13.0 ]; then\n    kill \"$test_pid\"\n  fi\n  cp -p /etc/shadowsocks-rust/config.json.before-codex-hysteria /etc/shadowsocks-rust/config.json\n  rc-service shadowsocks restart >/dev/null 2>&1\nfi\n73782\n  73782 /bin/sh /run/codex-hysteria-guard.sh\n  74295 /usr/local/bin/hysteria-codex-test-2.13.0 server -c /etc/hysteria-codex-test/config.yaml\n\n"
+}
